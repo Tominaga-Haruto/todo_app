@@ -28,7 +28,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Future<void> _complete() async {
-    ref.read(linkSettingsProvider.notifier).completeOnboarding(
+    ref
+        .read(linkSettingsProvider.notifier)
+        .completeOnboarding(
           koanUrl: _koanController.text.trim(),
           cleUrl: _cleController.text.trim(),
         );
@@ -116,10 +118,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     ),
                   const Spacer(),
                   if (_page < _pageCount - 1)
-                    FilledButton(
-                      onPressed: _next,
-                      child: const Text('次へ'),
-                    ),
+                    FilledButton(onPressed: _next, child: const Text('次へ')),
                 ],
               ),
             ),
@@ -150,16 +149,18 @@ class _IntroPage extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           Text(
-            '阪大タスクへようこそ',
-            style: theme.textTheme.headlineSmall
-                ?.copyWith(fontWeight: FontWeight.bold),
+            '阪大タスク管理アプリへようこそ',
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
           ),
           const SizedBox(height: 12),
           Text(
             'KOANやCLEに毎回ログインしなくても、課題・授業・掲示をまとめて確認できるアプリです。',
             textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium
-                ?.copyWith(color: scheme.onSurfaceVariant),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
           ),
           const SizedBox(height: 32),
           const _FeatureRow(
@@ -232,15 +233,17 @@ class _StepsPage extends StatelessWidget {
         Text(
           title,
           textAlign: TextAlign.center,
-          style: theme.textTheme.headlineSmall
-              ?.copyWith(fontWeight: FontWeight.bold),
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
         ),
         const SizedBox(height: 8),
         Text(
           subtitle,
           textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium
-              ?.copyWith(color: scheme.onSurfaceVariant),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
         ),
         const SizedBox(height: 24),
         Card(
@@ -291,14 +294,16 @@ class _FormPage extends StatelessWidget {
       children: [
         Text(
           '連携URLの入力',
-          style: theme.textTheme.headlineSmall
-              ?.copyWith(fontWeight: FontWeight.bold),
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
         ),
         const SizedBox(height: 8),
         Text(
           '前のページの手順でコピーしたURLを貼り付けてください。',
-          style: theme.textTheme.bodyMedium
-              ?.copyWith(color: scheme.onSurfaceVariant),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
         ),
         const SizedBox(height: 24),
         TextField(
@@ -323,8 +328,9 @@ class _FormPage extends StatelessWidget {
         const SizedBox(height: 12),
         Text(
           '※ URLはあとからヘッダーの連携設定ボタンでいつでも変更できます',
-          style: theme.textTheme.bodySmall
-              ?.copyWith(color: scheme.onSurfaceVariant),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
         ),
         const SizedBox(height: 24),
         SizedBox(
