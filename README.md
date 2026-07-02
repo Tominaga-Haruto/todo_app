@@ -1,0 +1,2 @@
+# todo_app
+2026_7_2にclaude_fableとともに作ったtodoアプリ、阪大タスク管理アプリです。
