@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/app_constants.dart';
+import '../../core/utils.dart';
 import '../../providers/settings_providers.dart';
 
-/// 初回起動時のオンボーディング（スライド形式でKOAN・CLE連携手順を説明）
+/// 初回起動時のオンボーディング。
+/// KOAN / CLE への直接アクセスボタンと、.ics URLの取得手順を案内する。
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
 
@@ -28,9 +31,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Future<void> _complete() async {
-    ref
-        .read(linkSettingsProvider.notifier)
-        .completeOnboarding(
+    await ref.read(linkSettingsProvider.notifier).completeOnboarding(
           koanUrl: _koanController.text.trim(),
           cleUrl: _cleController.text.trim(),
         );
@@ -72,22 +73,26 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   const _StepsPage(
                     icon: Icons.school_outlined,
                     title: 'KOANとの連携',
-                    subtitle: '掲示・休講情報・成績を自動取得するための設定です',
+                    subtitle: '授業日程を自動取得するため、KOANのカレンダー共有URL（.ics）を取得します',
+                    linkLabel: 'KOANをブラウザで開く',
+                    linkUrl: AppConstants.koanUrl,
                     steps: [
-                      'ブラウザでKOANにログイン',
-                      '「個人設定」→「外部システム連携」を開く',
-                      '表示された連携用URLをコピー',
+                      '下のボタンからKOANにログイン',
+                      '「スケジュール」→「カレンダー連携（iCal）」を開く',
+                      '表示された .ics 形式のURLをコピー',
                       '最後のページの入力欄に貼り付け',
                     ],
                   ),
                   const _StepsPage(
                     icon: Icons.laptop_mac_outlined,
                     title: 'CLEとの連携',
-                    subtitle: '課題の期限・評価・添付ファイルを自動取得するための設定です',
+                    subtitle: '課題の期限を自動取得するため、CLEのカレンダー共有URL（.ics）を取得します',
+                    linkLabel: 'CLEをブラウザで開く',
+                    linkUrl: AppConstants.cleUrl,
                     steps: [
-                      'ブラウザでCLEにログイン',
-                      '「カレンダー」→「カレンダーのエクスポート」を選択',
-                      '発行されたiCal形式のURLをコピー',
+                      '下のボタンからCLEにログイン',
+                      'カレンダー画面の「カレンダーのエクスポート」を選択',
+                      '発行された .ics 形式のURLをコピー',
                       '最後のページの入力欄に貼り付け',
                     ],
                   ),
@@ -209,12 +214,16 @@ class _StepsPage extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.steps,
+    required this.linkLabel,
+    required this.linkUrl,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final List<String> steps;
+  final String linkLabel;
+  final String linkUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -245,7 +254,14 @@ class _StepsPage extends StatelessWidget {
             color: scheme.onSurfaceVariant,
           ),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
+        // 直接アクセスボタン（ブラウザ起動）
+        FilledButton.tonalIcon(
+          onPressed: () => openExternalUrl(context, linkUrl),
+          icon: const Icon(Icons.open_in_new),
+          label: Text(linkLabel),
+        ),
+        const SizedBox(height: 16),
         Card(
           child: Column(
             children: [
@@ -300,7 +316,7 @@ class _FormPage extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          '前のページの手順でコピーしたURLを貼り付けてください。',
+          '前のページの手順でコピーしたカレンダー共有URL（.ics）を貼り付けてください。',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: scheme.onSurfaceVariant,
           ),
@@ -310,8 +326,8 @@ class _FormPage extends StatelessWidget {
           controller: koanController,
           keyboardType: TextInputType.url,
           decoration: const InputDecoration(
-            labelText: 'KOAN 連携用URL',
-            hintText: 'https://koan.osaka-u.ac.jp/...',
+            labelText: 'KOAN カレンダー共有URL (.ics)',
+            hintText: 'https://koan.osaka-u.ac.jp/... (.ics)',
             border: OutlineInputBorder(),
           ),
         ),
@@ -320,14 +336,14 @@ class _FormPage extends StatelessWidget {
           controller: cleController,
           keyboardType: TextInputType.url,
           decoration: const InputDecoration(
-            labelText: 'CLE 連携用URL',
-            hintText: 'https://www.cle.osaka-u.ac.jp/calendar/...',
+            labelText: 'CLE カレンダー共有URL (.ics)',
+            hintText: 'https://www.cle.osaka-u.ac.jp/... (.ics)',
             border: OutlineInputBorder(),
           ),
         ),
         const SizedBox(height: 12),
         Text(
-          '※ URLはあとからヘッダーの連携設定ボタンでいつでも変更できます',
+          '※ URLはあとからヘッダーの歯車（連携設定）ボタンでいつでも変更・接続テストできます',
           style: theme.textTheme.bodySmall?.copyWith(
             color: scheme.onSurfaceVariant,
           ),

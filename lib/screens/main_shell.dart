@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../providers/assignment_providers.dart';
+import '../providers/lecture_providers.dart';
 import '../providers/settings_providers.dart';
 import '../widgets/link_settings_sheet.dart';
 import '../widgets/notification_settings_sheet.dart';
@@ -9,7 +11,7 @@ import 'home/home_screen.dart';
 import 'lectures/lectures_screen.dart';
 import 'notices/notices_screen.dart';
 
-/// 共通レイアウト: 上部ヘッダー（通知設定 / 連携設定）+ 下部4タブナビ
+/// 共通レイアウト: 上部ヘッダー（再取得 / 通知設定 / 連携設定）+ 下部4タブナビ
 class MainShell extends ConsumerWidget {
   const MainShell({super.key});
 
@@ -34,14 +36,27 @@ class MainShell extends ConsumerWidget {
         title: Text(_titles[index]),
         actions: [
           IconButton(
+            tooltip: 'データを再取得',
+            icon: const Icon(Icons.refresh),
+            onPressed: () {
+              ref.invalidate(assignmentsProvider);
+              ref.invalidate(lecturesProvider);
+              ref.invalidate(googleEventsProvider);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('KOAN / CLE のデータを再取得しています...')),
+              );
+            },
+          ),
+          IconButton(
             tooltip: '通知設定',
             icon: const Icon(Icons.notifications_outlined),
             onPressed: () =>
                 _openSheet(context, const NotificationSettingsSheet()),
           ),
+          // 歯車アイコン: KOAN / CLE 連携設定
           IconButton(
             tooltip: 'KOAN / CLE 連携設定',
-            icon: const Icon(Icons.sync_outlined),
+            icon: const Icon(Icons.settings_outlined),
             onPressed: () => _openSheet(context, const LinkSettingsSheet()),
           ),
         ],

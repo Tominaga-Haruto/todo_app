@@ -16,16 +16,16 @@ class LectureTile extends StatelessWidget {
       child: ListTile(
         leading: CircleAvatar(
           backgroundColor: lecture.color.withValues(alpha: 0.15),
-          child: Text(
-            '${lecture.period}',
-            style: TextStyle(
-              color: lecture.color,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
+          child: Icon(Icons.school_outlined, color: lecture.color, size: 22),
         ),
         title: Text(lecture.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text('${lecture.timeRangeLabel}・${lecture.room}'),
+        subtitle: Text(
+          lecture.room.isEmpty
+              ? lecture.timeRangeLabel
+              : '${lecture.timeRangeLabel}・${lecture.room}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(

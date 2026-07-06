@@ -19,6 +19,6 @@ void main() {
       ),
     );
 
-    expect(find.text('阪大タスクへようこそ'), findsOneWidget);
+    expect(find.text('阪大タスク管理アプリへようこそ'), findsOneWidget);
   });
 }

@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_constants.dart';
+import '../core/utils.dart';
+import '../providers/service_providers.dart';
 import '../providers/settings_providers.dart';
 
-/// ヘッダーの連携ボタンから開く KOAN / CLE 連携設定シート
+/// ヘッダーの歯車ボタンから開く KOAN / CLE 連携設定シート。
+/// .ics URLの登録と、実際にダウンロード・パースを行う接続テストを提供する。
 class LinkSettingsSheet extends ConsumerStatefulWidget {
   const LinkSettingsSheet({super.key});
 
@@ -32,7 +36,19 @@ class _LinkSettingsSheetState extends ConsumerState<LinkSettingsSheet> {
     super.dispose();
   }
 
+  /// 実際に.icsをダウンロード・パースして接続確認する
   Future<void> _test(LinkTarget target) async {
+    final controller =
+        target == LinkTarget.koan ? _koanController : _cleController;
+    final url = controller.text.trim();
+    final name = target == LinkTarget.koan ? 'KOAN' : 'CLE';
+    if (url.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$name のURLを入力してください')),
+      );
+      return;
+    }
+
     setState(() {
       if (target == LinkTarget.koan) {
         _testingKoan = true;
@@ -40,36 +56,45 @@ class _LinkSettingsSheetState extends ConsumerState<LinkSettingsSheet> {
         _testingCle = true;
       }
     });
-    ref
-        .read(linkSettingsProvider.notifier)
-        .setUrl(target, target == LinkTarget.koan
-            ? _koanController.text.trim()
-            : _cleController.text.trim());
-    await ref.read(linkSettingsProvider.notifier).testConnection(target);
-    if (!mounted) return;
-    setState(() {
-      if (target == LinkTarget.koan) {
-        _testingKoan = false;
-      } else {
-        _testingCle = false;
-      }
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '${target == LinkTarget.koan ? 'KOAN' : 'CLE'}との接続に成功しました（モック）',
+
+    try {
+      final events = await ref.read(icsServiceProvider).fetchEvents(url);
+      await ref.read(linkSettingsProvider.notifier).setUrl(target, url);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$name 接続成功: ${events.length}件の予定を取得しました'),
         ),
-      ),
-    );
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$name 接続エラー: $e'),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          if (target == LinkTarget.koan) {
+            _testingKoan = false;
+          } else {
+            _testingCle = false;
+          }
+        });
+      }
+    }
   }
 
-  void _save() {
+  Future<void> _save() async {
     final notifier = ref.read(linkSettingsProvider.notifier);
-    notifier.setUrl(LinkTarget.koan, _koanController.text.trim());
-    notifier.setUrl(LinkTarget.cle, _cleController.text.trim());
+    await notifier.setUrl(LinkTarget.koan, _koanController.text.trim());
+    await notifier.setUrl(LinkTarget.cle, _cleController.text.trim());
+    if (!mounted) return;
     Navigator.of(context).pop();
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('連携設定を保存しました')),
+      const SnackBar(content: Text('連携設定を保存しました。データを再取得します。')),
     );
   }
 
@@ -97,7 +122,8 @@ class _LinkSettingsSheetState extends ConsumerState<LinkSettingsSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              '各システムの連携用URLを設定し、接続テストを実行できます',
+              '各システムのカレンダー共有URL（.ics）を設定してください。'
+              '接続テストで実際にダウンロード・解析を行います。',
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
@@ -107,7 +133,8 @@ class _LinkSettingsSheetState extends ConsumerState<LinkSettingsSheet> {
               controller: _koanController,
               connected: settings.koanConnected,
               testing: _testingKoan,
-              hint: 'https://koan.osaka-u.ac.jp/...',
+              hint: 'https://koan.osaka-u.ac.jp/... (.ics)',
+              siteUrl: AppConstants.koanUrl,
               onTest: () => _test(LinkTarget.koan),
             ),
             const SizedBox(height: 20),
@@ -116,7 +143,8 @@ class _LinkSettingsSheetState extends ConsumerState<LinkSettingsSheet> {
               controller: _cleController,
               connected: settings.cleConnected,
               testing: _testingCle,
-              hint: 'https://www.cle.osaka-u.ac.jp/calendar/...',
+              hint: 'https://www.cle.osaka-u.ac.jp/... (.ics)',
+              siteUrl: AppConstants.cleUrl,
               onTest: () => _test(LinkTarget.cle),
             ),
             const SizedBox(height: 24),
@@ -142,6 +170,7 @@ class _ServiceSection extends StatelessWidget {
     required this.connected,
     required this.testing,
     required this.hint,
+    required this.siteUrl,
     required this.onTest,
   });
 
@@ -150,6 +179,7 @@ class _ServiceSection extends StatelessWidget {
   final bool connected;
   final bool testing;
   final String hint;
+  final String siteUrl;
   final VoidCallback onTest;
 
   @override
@@ -169,8 +199,7 @@ class _ServiceSection extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
                 color: statusColor.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(12),
@@ -185,7 +214,7 @@ class _ServiceSection extends StatelessWidget {
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    connected ? '連携済み' : '未連携',
+                    connected ? 'URL設定済み' : '未設定',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
@@ -195,6 +224,12 @@ class _ServiceSection extends StatelessWidget {
                 ],
               ),
             ),
+            const Spacer(),
+            TextButton.icon(
+              onPressed: () => openExternalUrl(context, siteUrl),
+              icon: const Icon(Icons.open_in_new, size: 16),
+              label: Text('$nameを開く'),
+            ),
           ],
         ),
         const SizedBox(height: 8),
@@ -203,7 +238,7 @@ class _ServiceSection extends StatelessWidget {
           keyboardType: TextInputType.url,
           decoration: InputDecoration(
             isDense: true,
-            labelText: '$name 連携用URL',
+            labelText: '$name カレンダー共有URL (.ics)',
             hintText: hint,
             border: const OutlineInputBorder(),
           ),
@@ -220,7 +255,7 @@ class _ServiceSection extends StatelessWidget {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.wifi_tethering, size: 18),
-            label: Text(testing ? 'テスト中...' : '接続テスト'),
+            label: Text(testing ? '接続テスト中...' : '接続テスト'),
           ),
         ),
       ],

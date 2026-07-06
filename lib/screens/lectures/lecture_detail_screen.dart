@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_constants.dart';
 import '../../core/utils.dart';
 import '../../models/lecture.dart';
 
@@ -12,6 +13,7 @@ class LectureDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final hasSyllabusUrl = lecture.syllabusUrl.trim().isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(title: const Text('授業詳細')),
@@ -33,8 +35,7 @@ class LectureDetailScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '${weekdayLabel(lecture.weekday)}曜 ${lecture.period}限'
-                    '（${lecture.timeRangeLabel}）',
+                    '${dateLabel(lecture.start)} ${lecture.timeRangeLabel}',
                     style: theme.textTheme.bodyMedium,
                   ),
                 ],
@@ -49,13 +50,7 @@ class LectureDetailScreen extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.place_outlined),
                   title: const Text('教室'),
-                  subtitle: Text(lecture.room),
-                ),
-                const Divider(height: 1, indent: 16, endIndent: 16),
-                ListTile(
-                  leading: const Icon(Icons.person_outline),
-                  title: const Text('担当教員'),
-                  subtitle: Text(lecture.teacher),
+                  subtitle: Text(lecture.room.isEmpty ? '未設定' : lecture.room),
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),
                 ListTile(
@@ -63,17 +58,54 @@ class LectureDetailScreen extends StatelessWidget {
                   title: const Text('時間'),
                   subtitle: Text(lecture.timeRangeLabel),
                 ),
+                if (lecture.teacher.isNotEmpty) ...[
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  ListTile(
+                    leading: const Icon(Icons.person_outline),
+                    title: const Text('担当教員'),
+                    subtitle: Text(lecture.teacher),
+                  ),
+                ],
               ],
             ),
           ),
+          if (lecture.description.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '詳細',
+                      style: theme.textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      lecture.description,
+                      style:
+                          theme.textTheme.bodyMedium?.copyWith(height: 1.6),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 24),
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: () =>
-                  openExternalUrl(context, lecture.syllabusUrl),
+              onPressed: () => openExternalUrl(
+                context,
+                hasSyllabusUrl ? lecture.syllabusUrl : AppConstants.koanUrl,
+              ),
               icon: const Icon(Icons.open_in_new),
-              label: const Text('KOANシラバスを開く'),
+              label: Text(
+                hasSyllabusUrl ? 'KOANシラバスを開く' : 'KOANを開く（シラバス検索）',
+              ),
             ),
           ),
         ],

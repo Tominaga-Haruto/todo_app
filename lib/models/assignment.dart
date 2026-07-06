@@ -16,7 +16,7 @@ enum AssignmentStatus {
       AssignmentStatus.values[(index + 1) % AssignmentStatus.values.length];
 }
 
-/// CLE添付ファイル
+/// CLE添付ファイル（iCalendarには含まれないため、現状は常に空）
 class AttachmentFile {
   const AttachmentFile({required this.name, required this.sizeLabel});
 
@@ -44,7 +44,7 @@ class AttachmentFile {
   }
 }
 
-/// 課題（CLE / KOAN から取得する想定）
+/// 課題（CLEのiCalendarフィードから取得）
 class Assignment {
   const Assignment({
     required this.id,
@@ -53,6 +53,7 @@ class Assignment {
     required this.dueDate,
     this.status = AssignmentStatus.notStarted,
     this.description = '',
+    this.url = '',
     this.score,
     this.maxScore = 100,
     this.attachments = const [],
@@ -66,7 +67,10 @@ class Assignment {
   final AssignmentStatus status;
   final String description;
 
-  /// CLEの評価（点数）。未採点なら null。
+  /// iCalendarのURLプロパティ（課題ページへのリンク）
+  final String url;
+
+  /// CLEの評価（点数）。iCalendarには含まれないため現状は常にnull。
   final int? score;
   final int maxScore;
   final List<AttachmentFile> attachments;
@@ -83,6 +87,7 @@ class Assignment {
         dueDate: dueDate,
         status: status ?? this.status,
         description: description,
+        url: url,
         score: score ?? this.score,
         maxScore: maxScore,
         attachments: attachments,

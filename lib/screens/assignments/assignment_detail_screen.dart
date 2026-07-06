@@ -15,9 +15,16 @@ class AssignmentDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final a = ref
-        .watch(assignmentsProvider)
-        .firstWhere((x) => x.id == assignmentId);
+    final assignments =
+        ref.watch(assignmentsProvider).valueOrNull ?? const <Assignment>[];
+    final a = assignments.where((x) => x.id == assignmentId).firstOrNull;
+    if (a == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('課題詳細')),
+        body: const Center(child: Text('この課題は見つかりませんでした')),
+      );
+    }
+
     final now = ref.watch(clockProvider).value ?? DateTime.now();
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -77,7 +84,7 @@ class AssignmentDetailScreen extends ConsumerWidget {
               leading: const Icon(Icons.schedule),
               title: Text('期限: ${dateTimeLabel(a.dueDate)}'),
               subtitle: a.isDone
-                  ? const Text('提出済み')
+                  ? const Text('完了済み')
                   : Text(
                       formatCountdown(remaining),
                       style: const TextStyle(fontWeight: FontWeight.bold),
@@ -118,8 +125,11 @@ class AssignmentDetailScreen extends ConsumerWidget {
                 color: a.score != null ? Colors.amber.shade700 : null,
               ),
               title: const Text('CLE評価'),
+              subtitle: a.score == null
+                  ? const Text('カレンダー連携では取得できません。CLEで確認してください。')
+                  : null,
               trailing: Text(
-                a.score != null ? '${a.score} / ${a.maxScore} 点' : '未採点',
+                a.score != null ? '${a.score} / ${a.maxScore} 点' : '—',
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.bold,
                   color: a.score != null
@@ -167,17 +177,6 @@ class AssignmentDetailScreen extends ConsumerWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(f.sizeLabel),
-                      trailing: IconButton(
-                        tooltip: 'ダウンロード',
-                        icon: const Icon(Icons.download_outlined),
-                        onPressed: () =>
-                            ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content:
-                                Text('「${f.name}」をダウンロードしました（モック）'),
-                          ),
-                        ),
-                      ),
                     ),
                 ],
               ),
@@ -189,7 +188,10 @@ class AssignmentDetailScreen extends ConsumerWidget {
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: () => openExternalUrl(context, AppConstants.cleUrl),
+              onPressed: () => openExternalUrl(
+                context,
+                a.url.isNotEmpty ? a.url : AppConstants.cleUrl,
+              ),
               icon: const Icon(Icons.open_in_new),
               label: const Text('CLEで課題ページを開く'),
             ),

@@ -30,6 +30,23 @@ String formatCountdown(Duration d) {
   return 'あと $minutes分 $seconds秒';
 }
 
+/// Durationを「1日」「2時間」「90分」「1日6時間」のような日本語ラベルに変換
+String durationLabel(Duration d) {
+  final days = d.inDays;
+  final hours = d.inHours % 24;
+  final minutes = d.inMinutes % 60;
+  final parts = <String>[
+    if (days > 0) '$days日',
+    if (hours > 0) '$hours時間',
+    if (minutes > 0) '$minutes分',
+  ];
+  if (parts.isEmpty) return '0分';
+  return parts.join();
+}
+
+/// 通知タイミング用「◯◯前」ラベル
+String reminderLabel(Duration d) => '${durationLabel(d)}前';
+
 /// 外部ブラウザでURLを開く。失敗時はSnackBarを表示。
 Future<void> openExternalUrl(BuildContext context, String url) async {
   final messenger = ScaffoldMessenger.of(context);

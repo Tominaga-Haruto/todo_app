@@ -19,14 +19,25 @@ dependencies:
   table_calendar: ^3.1.3
   # 外部リンク (マイハンダイ / OUMail / KOAN / CLE / シラバス)
   url_launcher: ^6.3.1
-  # オンボーディング完了フラグの永続化
+  # 設定・掲示状態の永続化
   shared_preferences: ^2.5.2
   # flutter_localizations が要求するバージョンに自動追従させる
   intl: any
 
-  # --- 本番実装時に追加する想定（現状はモック） ---
-  # flutter_local_notifications: ^19.0.0  # ローカルプッシュ通知
-  # http: ^1.3.0                          # Gemini API 呼び出し
+  # --- 実データ取得 ---
+  # iCalendar (.ics) のダウンロード / Gemini API 呼び出し
+  http: ^1.3.0
+  # .ics のパース
+  icalendar_parser: ^2.1.0
+  # APIキーの安全な読み込み (.env)
+  flutter_dotenv: ^5.2.1
+  # Google Calendar API (サービスアカウント認証)
+  googleapis: ^14.0.0
+  googleapis_auth: ^2.0.0
+
+  # --- ローカルプッシュ通知 ---
+  flutter_local_notifications: ^19.0.0
+  timezone: ^0.10.0
 
 dev_dependencies:
   flutter_test:
@@ -35,3 +46,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  assets:
+    # 機密情報 (gitignore済み)。ビルドに含めるためアセット宣言が必要。
+    - .env
+    - credentials.json

@@ -43,3 +43,9 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+#google currender api
+credentials.json
+
+# APIキー等の機密情報
+.env

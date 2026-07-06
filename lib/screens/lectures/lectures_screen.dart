@@ -8,7 +8,9 @@ import '../../models/lecture.dart';
 import '../../providers/assignment_providers.dart';
 import '../../providers/lecture_providers.dart';
 import '../../providers/settings_providers.dart';
+import '../../widgets/calendar_event_labels.dart';
 import '../../widgets/lecture_tile.dart';
+import '../../widgets/link_settings_sheet.dart';
 import '../assignments/assignment_detail_screen.dart';
 
 /// 授業画面（右タブ）: 週/月カレンダー、課題表示トグル、Googleカレンダー統合
@@ -23,23 +25,6 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
   DateTime _focusedDay = DateTime.now();
   DateTime _selectedDay = DateTime.now();
 
-  List<Object> _eventsFor(
-    DateTime day, {
-    required List<Lecture> lectures,
-    required List<Assignment> assignments,
-    required List<GoogleCalendarEvent> googleEvents,
-    required bool showAssignments,
-    required bool googleLinked,
-  }) {
-    return <Object>[
-      ...lectures.where((l) => l.weekday == day.weekday),
-      if (googleLinked)
-        ...googleEvents.where((g) => g.weekday == day.weekday),
-      if (showAssignments)
-        ...assignments.where((a) => isSameDay(a.dueDate, day)),
-    ];
-  }
-
   void _showGoogleDialog(bool linked) {
     showDialog<void>(
       context: context,
@@ -48,7 +33,11 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
         content: Text(
           linked
               ? 'Googleカレンダーとの連携を解除しますか？'
-              : 'Googleアカウントのカレンダー予定を授業カレンダーに統合表示します。\n（モック実装のため、サンプル予定が表示されます）',
+              : 'Google Calendar APIで取得した予定を授業カレンダーに統合表示します。\n\n'
+                  '事前設定:\n'
+                  '1. プロジェクト直下の credentials.json にサービスアカウントのキーを配置\n'
+                  '2. .env に GOOGLE_CALENDAR_ID を設定\n'
+                  '3. 対象カレンダーをサービスアカウントのメールアドレスに共有',
         ),
         actions: [
           TextButton(
@@ -56,15 +45,14 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
             child: const Text('キャンセル'),
           ),
           FilledButton(
-            onPressed: () {
-              ref.read(linkSettingsProvider.notifier).toggleGoogleLink();
+            onPressed: () async {
               Navigator.of(dialogContext).pop();
+              await ref.read(linkSettingsProvider.notifier).toggleGoogleLink();
+              if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text(
-                    linked
-                        ? 'Googleカレンダー連携を解除しました'
-                        : 'Googleカレンダーと連携しました（モック）',
+                    linked ? 'Googleカレンダー連携を解除しました' : 'Googleカレンダーの予定を取得しています...',
                   ),
                 ),
               );
@@ -76,40 +64,108 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
     );
   }
 
+  String _labelOf(Object? event) {
+    if (event is Lecture) return event.name;
+    if (event is Assignment) return event.title;
+    if (event is GoogleCalendarEvent) return event.title;
+    return '';
+  }
+
+  Color _colorOf(Object? event, ColorScheme scheme) {
+    if (event is Lecture) return event.color;
+    if (event is Assignment) return event.status.color;
+    if (event is GoogleCalendarEvent) return Colors.green.shade700;
+    return scheme.primary;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final linkSettings = ref.watch(linkSettingsProvider);
     final format = ref.watch(lectureCalendarFormatProvider);
     final showAssignments =
         ref.watch(showAssignmentsOnLectureCalendarProvider);
-    final googleLinked = ref.watch(linkSettingsProvider).googleLinked;
-    final lectures = ref.watch(lecturesProvider);
-    final assignments = ref.watch(assignmentsProvider);
-    final googleEvents = ref.watch(googleEventsProvider);
+    final lecturesAsync = ref.watch(lecturesProvider);
+    final googleAsync = ref.watch(googleEventsProvider);
+    final lectures = lecturesAsync.valueOrNull ?? const <Lecture>[];
+    final assignments =
+        ref.watch(assignmentsProvider).valueOrNull ?? const <Assignment>[];
+    final googleEvents =
+        googleAsync.valueOrNull ?? const <GoogleCalendarEvent>[];
+    final googleLinked = linkSettings.googleLinked;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final now = DateTime.now();
 
+    // KOAN未連携の場合は設定を促す
+    if (!linkSettings.koanConnected) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.link_off,
+                  size: 56, color: scheme.onSurfaceVariant),
+              const SizedBox(height: 16),
+              Text(
+                'KOANのカレンダー共有URL（.ics）が未設定です。\n連携すると授業日程を自動取得します。',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium
+                    ?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  showDragHandle: true,
+                  useSafeArea: true,
+                  builder: (_) => const LinkSettingsSheet(),
+                ),
+                icon: const Icon(Icons.settings_outlined),
+                label: const Text('連携設定を開く'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    List<Object> eventsFor(DateTime day) => <Object>[
+          ...lectures.where((l) => isSameDay(l.start, day)),
+          if (googleLinked)
+            ...googleEvents.where((g) => isSameDay(g.start, day)),
+          if (showAssignments)
+            ...assignments.where((a) => isSameDay(a.dueDate, day)),
+        ];
+
     // 選択日の各予定
     final dayLectures = lectures
-        .where((l) => l.weekday == _selectedDay.weekday)
+        .where((l) => isSameDay(l.start, _selectedDay))
         .toList()
-      ..sort((a, b) => a.period.compareTo(b.period));
+      ..sort((a, b) => a.start.compareTo(b.start));
     final dayGoogle = googleLinked
-        ? googleEvents
-            .where((g) => g.weekday == _selectedDay.weekday)
+        ? (googleEvents
+            .where((g) => isSameDay(g.start, _selectedDay))
             .toList()
-        : <GoogleCalendarEvent>[];
+          ..sort((a, b) => a.start.compareTo(b.start)))
+        : const <GoogleCalendarEvent>[];
     final dayAssignments = showAssignments
         ? (assignments
             .where((a) => isSameDay(a.dueDate, _selectedDay))
             .toList()
           ..sort((a, b) => a.dueDate.compareTo(b.dueDate)))
-        : <Assignment>[];
+        : const <Assignment>[];
     final isEmpty =
         dayLectures.isEmpty && dayGoogle.isEmpty && dayAssignments.isEmpty;
 
     return Column(
       children: [
+        if (lecturesAsync.isLoading)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: LinearProgressIndicator(),
+          ),
         // ------------------------------------------------ 週/月トグル
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -145,13 +201,19 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
                   label: const Text('課題も表示'),
                   selected: showAssignments,
                   onSelected: (v) => ref
-                      .read(showAssignmentsOnLectureCalendarProvider
-                          .notifier)
+                      .read(
+                          showAssignmentsOnLectureCalendarProvider.notifier)
                       .state = v,
                 ),
                 const SizedBox(width: 8),
                 FilterChip(
-                  avatar: const Icon(Icons.event_outlined, size: 16),
+                  avatar: googleAsync.isLoading && googleLinked
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.event_outlined, size: 16),
                   label: Text(
                       googleLinked ? 'Google連携中' : 'Googleカレンダー連携'),
                   selected: googleLinked,
@@ -161,6 +223,17 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
             ),
           ),
         ),
+        if (googleLinked && googleAsync.hasError)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(
+              'Googleカレンダー取得エラー: ${googleAsync.error}',
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+            ),
+          ),
         // ------------------------------------------------ カレンダー
         TableCalendar<Object>(
           locale: 'ja_JP',
@@ -173,19 +246,13 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
             CalendarFormat.month: '月',
             CalendarFormat.week: '週',
           },
+          rowHeight: format == CalendarFormat.month ? 60 : 72,
           headerStyle: const HeaderStyle(
             formatButtonVisible: false,
             titleCentered: true,
           ),
           selectedDayPredicate: (day) => isSameDay(day, _selectedDay),
-          eventLoader: (day) => _eventsFor(
-            day,
-            lectures: lectures,
-            assignments: assignments,
-            googleEvents: googleEvents,
-            showAssignments: showAssignments,
-            googleLinked: googleLinked,
-          ),
+          eventLoader: eventsFor,
           onDaySelected: (selected, focused) => setState(() {
             _selectedDay = selected;
             _focusedDay = focused;
@@ -194,6 +261,7 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
           onFormatChanged: (f) =>
               ref.read(lectureCalendarFormatProvider.notifier).state = f,
           calendarStyle: CalendarStyle(
+            cellAlignment: Alignment.topCenter,
             todayDecoration: BoxDecoration(
               color: scheme.primary.withValues(alpha: 0.35),
               shape: BoxShape.circle,
@@ -202,9 +270,15 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
               color: scheme.primary,
               shape: BoxShape.circle,
             ),
-            markerDecoration: BoxDecoration(
-              color: scheme.tertiary,
-              shape: BoxShape.circle,
+          ),
+          calendarBuilders: CalendarBuilders(
+            // ドットの代わりに授業名・課題名テキストをセルに直接表示
+            markerBuilder: (context, day, events) => buildCalendarEventLabels(
+              context: context,
+              events: events,
+              labelOf: _labelOf,
+              colorOf: (e) => _colorOf(e, scheme),
+              maxLabels: format == CalendarFormat.week ? 3 : 2,
             ),
           ),
         ),
@@ -240,13 +314,11 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
                       horizontal: 16, vertical: 4),
                   child: ListTile(
                     leading: CircleAvatar(
-                      backgroundColor:
-                          Colors.green.withValues(alpha: 0.15),
-                      child:
-                          const Icon(Icons.event, color: Colors.green),
+                      backgroundColor: Colors.green.withValues(alpha: 0.15),
+                      child: const Icon(Icons.event, color: Colors.green),
                     ),
                     title: Text(g.title),
-                    subtitle: Text('${g.timeLabel}・Googleカレンダー'),
+                    subtitle: Text('${g.timeRangeLabel}・Googleカレンダー'),
                   ),
                 ),
               for (final a in dayAssignments)
