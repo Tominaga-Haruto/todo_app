@@ -27,7 +27,6 @@ class HandaiTaskApp extends ConsumerWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      // 初回起動時のみオンボーディングを表示
       home: onboardingDone ? const MainShell() : const OnboardingScreen(),
     );
   }

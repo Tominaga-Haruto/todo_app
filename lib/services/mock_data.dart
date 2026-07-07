@@ -1,6 +1,7 @@
-// このファイルは実データ対応（iCalendar / Gemini API / Google Calendar API）に伴い廃止されました。
+// このファイルは廃止されました（実データ化 → スクレイピングへ移行済み）。
 //
-// - 課題・授業の取得   → services/ics_parser_service.dart
-// - 掲示のAI振り分け   → services/gemini_service.dart
-// - Googleカレンダー   → services/google_calendar_service.dart
-// - 掲示の初期データ   → providers/notice_providers.dart（ローカル永続化）
+// 現在のデータ取得元:
+// - 課題(CLE)       → services/cle_scraper_service.dart
+// - 授業/掲示(KOAN) → services/koan_scraper_service.dart
+// - AI自動振り分け   → services/gemini_service.dart
+// - Googleカレンダー → services/google_calendar_service.dart（OAuth）

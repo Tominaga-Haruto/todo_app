@@ -7,10 +7,11 @@ import '../../models/assignment.dart';
 import '../../models/lecture.dart';
 import '../../providers/assignment_providers.dart';
 import '../../providers/lecture_providers.dart';
-import '../../providers/settings_providers.dart';
+import '../../providers/session_providers.dart';
+import '../../services/session_manager.dart';
 import '../../widgets/calendar_event_labels.dart';
 import '../../widgets/lecture_tile.dart';
-import '../../widgets/link_settings_sheet.dart';
+import '../auth/webview_login_screen.dart';
 import '../assignments/assignment_detail_screen.dart';
 
 /// 授業画面（右タブ）: 週/月カレンダー、課題表示トグル、Googleカレンダー統合
@@ -24,45 +25,6 @@ class LecturesScreen extends ConsumerStatefulWidget {
 class _LecturesScreenState extends ConsumerState<LecturesScreen> {
   DateTime _focusedDay = DateTime.now();
   DateTime _selectedDay = DateTime.now();
-
-  void _showGoogleDialog(bool linked) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Googleカレンダー連携'),
-        content: Text(
-          linked
-              ? 'Googleカレンダーとの連携を解除しますか？'
-              : 'Google Calendar APIで取得した予定を授業カレンダーに統合表示します。\n\n'
-                  '事前設定:\n'
-                  '1. プロジェクト直下の credentials.json にサービスアカウントのキーを配置\n'
-                  '2. .env に GOOGLE_CALENDAR_ID を設定\n'
-                  '3. 対象カレンダーをサービスアカウントのメールアドレスに共有',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('キャンセル'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              Navigator.of(dialogContext).pop();
-              await ref.read(linkSettingsProvider.notifier).toggleGoogleLink();
-              if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    linked ? 'Googleカレンダー連携を解除しました' : 'Googleカレンダーの予定を取得しています...',
-                  ),
-                ),
-              );
-            },
-            child: Text(linked ? '解除する' : '連携する'),
-          ),
-        ],
-      ),
-    );
-  }
 
   String _labelOf(Object? event) {
     if (event is Lecture) return event.name;
@@ -80,7 +42,7 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final linkSettings = ref.watch(linkSettingsProvider);
+    final conn = ref.watch(connectionStateProvider);
     final format = ref.watch(lectureCalendarFormatProvider);
     final showAssignments =
         ref.watch(showAssignmentsOnLectureCalendarProvider);
@@ -91,39 +53,32 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
         ref.watch(assignmentsProvider).valueOrNull ?? const <Assignment>[];
     final googleEvents =
         googleAsync.valueOrNull ?? const <GoogleCalendarEvent>[];
-    final googleLinked = linkSettings.googleLinked;
+    final googleLinked = conn.google;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final now = DateTime.now();
 
-    // KOAN未連携の場合は設定を促す
-    if (!linkSettings.koanConnected) {
+    if (!conn.koan) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.link_off,
-                  size: 56, color: scheme.onSurfaceVariant),
+              Icon(Icons.login, size: 56, color: scheme.onSurfaceVariant),
               const SizedBox(height: 16),
               Text(
-                'KOANのカレンダー共有URL（.ics）が未設定です。\n連携すると授業日程を自動取得します。',
+                'KOANに未ログインです。\nログインすると授業日程を自動取得します。',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodyMedium
                     ?.copyWith(color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: 16),
               FilledButton.icon(
-                onPressed: () => showModalBottomSheet<void>(
-                  context: context,
-                  isScrollControlled: true,
-                  showDragHandle: true,
-                  useSafeArea: true,
-                  builder: (_) => const LinkSettingsSheet(),
-                ),
-                icon: const Icon(Icons.settings_outlined),
-                label: const Text('連携設定を開く'),
+                onPressed: () =>
+                    openWebViewLogin(context, ScrapeTarget.koan),
+                icon: const Icon(Icons.login),
+                label: const Text('KOANにログイン'),
               ),
             ],
           ),
@@ -139,7 +94,6 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
             ...assignments.where((a) => isSameDay(a.dueDate, day)),
         ];
 
-    // 選択日の各予定
     final dayLectures = lectures
         .where((l) => isSameDay(l.start, _selectedDay))
         .toList()
@@ -166,7 +120,6 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
             padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: LinearProgressIndicator(),
           ),
-        // ------------------------------------------------ 週/月トグル
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: SegmentedButton<CalendarFormat>(
@@ -188,7 +141,6 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
                 .state = s.first,
           ),
         ),
-        // -------------------------------------- 表示トグル / Google連携
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: SingleChildScrollView(
@@ -206,19 +158,18 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
                       .state = v,
                 ),
                 const SizedBox(width: 8),
-                FilterChip(
-                  avatar: googleAsync.isLoading && googleLinked
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.event_outlined, size: 16),
-                  label: Text(
-                      googleLinked ? 'Google連携中' : 'Googleカレンダー連携'),
-                  selected: googleLinked,
-                  onSelected: (_) => _showGoogleDialog(googleLinked),
-                ),
+                if (googleLinked)
+                  Chip(
+                    avatar: googleAsync.isLoading
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child:
+                                CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.event, size: 16),
+                    label: const Text('Google予定 表示中'),
+                  ),
               ],
             ),
           ),
@@ -234,7 +185,6 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
                   theme.textTheme.bodySmall?.copyWith(color: scheme.error),
             ),
           ),
-        // ------------------------------------------------ カレンダー
         TableCalendar<Object>(
           locale: 'ja_JP',
           firstDay: DateTime(now.year - 1, 1, 1),
@@ -246,7 +196,7 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
             CalendarFormat.month: '月',
             CalendarFormat.week: '週',
           },
-          rowHeight: format == CalendarFormat.month ? 60 : 72,
+          rowHeight: format == CalendarFormat.month ? 62 : 74,
           headerStyle: const HeaderStyle(
             formatButtonVisible: false,
             titleCentered: true,
@@ -272,7 +222,6 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
             ),
           ),
           calendarBuilders: CalendarBuilders(
-            // ドットの代わりに授業名・課題名テキストをセルに直接表示
             markerBuilder: (context, day, events) => buildCalendarEventLabels(
               context: context,
               events: events,
@@ -283,7 +232,6 @@ class _LecturesScreenState extends ConsumerState<LecturesScreen> {
           ),
         ),
         const Divider(height: 1),
-        // ------------------------------------------------ 選択日の予定
         Expanded(
           child: ListView(
             padding: const EdgeInsets.only(top: 4, bottom: 24),

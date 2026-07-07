@@ -44,8 +44,8 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-#google currender api
-credentials.json
-
 # APIキー等の機密情報
 .env
+
+# 旧: サービスアカウント方式（OAuthへ移行済み。存在すれば無視）
+credentials.json

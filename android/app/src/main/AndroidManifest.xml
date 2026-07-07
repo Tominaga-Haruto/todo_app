@@ -1,4 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- スクレイピング/API通信 -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- ローカル通知（正確な時刻の予約 / 端末再起動後の再スケジュール）-->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application
         android:label="handai_task_app"
         android:name="${applicationName}"

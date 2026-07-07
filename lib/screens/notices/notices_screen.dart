@@ -4,14 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/app_constants.dart';
 import '../../core/utils.dart';
 import '../../models/notice.dart';
-import '../../models/settings.dart';
 import '../../providers/notice_providers.dart';
-import '../../providers/settings_providers.dart';
+import '../../providers/session_providers.dart';
 import '../../services/gemini_service.dart';
-import '../../services/notification_service.dart';
+import '../../services/session_manager.dart';
+import '../auth/webview_login_screen.dart';
 
 /// 掲示画面（一番右タブ）:
-/// KOAN準拠のカテゴリタブ・検索・ブックマーク・既読管理・通知・AI自動振り分け
+/// KOAN準拠の12タブ・検索・ブックマーク・既読管理・AI自動振り分け。
+/// 「重要」タブはAI重要判定またはブックマークを統合表示する専用タブ。
 class NoticesScreen extends ConsumerStatefulWidget {
   const NoticesScreen({super.key});
 
@@ -44,7 +45,7 @@ class _NoticesScreenState extends ConsumerState<NoticesScreen> {
           await ref.read(noticesProvider.notifier).classifyWithAi(condition);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$count件の掲示に「重要」バッジを付与しました')),
+        SnackBar(content: Text('$count件の掲示を「重要」に振り分けました')),
       );
     } on GeminiException catch (e) {
       if (!mounted) return;
@@ -57,18 +58,8 @@ class _NoticesScreenState extends ConsumerState<NoticesScreen> {
     }
   }
 
-  void _openNoticeNotificationSettings() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (_) => const _NoticeNotificationSheet(),
-    );
-  }
-
   void _showDetail(String noticeId) {
-    ref.read(noticesProvider.notifier).markRead(noticeId);
+    ref.read(noticeFlagsProvider.notifier).markRead(noticeId);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -80,74 +71,91 @@ class _NoticesScreenState extends ConsumerState<NoticesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final notices = ref.watch(filteredNoticesProvider);
-    final tab = ref.watch(noticeTabProvider);
-    final bookmarkOnly = ref.watch(noticeBookmarkFilterProvider);
-    final classifying = ref.watch(aiClassifyingProvider);
+    final conn = ref.watch(connectionStateProvider);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
-    return Column(
-      children: [
-        // ------------------------------------------ 検索 + 掲示通知設定
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 0),
-          child: Row(
+    if (!conn.koan) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _searchController,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: 'キーワードで検索',
-                    prefixIcon: const Icon(Icons.search, size: 20),
-                    suffixIcon: _searchController.text.isEmpty
-                        ? null
-                        : IconButton(
-                            icon: const Icon(Icons.clear, size: 18),
-                            onPressed: () {
-                              _searchController.clear();
-                              ref
-                                  .read(noticeSearchQueryProvider.notifier)
-                                  .state = '';
-                              setState(() {});
-                            },
-                          ),
-                    border: const OutlineInputBorder(),
-                  ),
-                  onChanged: (value) {
-                    ref.read(noticeSearchQueryProvider.notifier).state =
-                        value;
-                    setState(() {});
-                  },
-                ),
+              Icon(Icons.login, size: 56, color: scheme.onSurfaceVariant),
+              const SizedBox(height: 16),
+              Text(
+                'KOANに未ログインです。\nログインすると掲示を取得します。',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
-              IconButton(
-                tooltip: '掲示の通知設定',
-                icon: const Icon(Icons.notifications_active_outlined),
-                onPressed: _openNoticeNotificationSettings,
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () =>
+                    openWebViewLogin(context, ScrapeTarget.koan),
+                icon: const Icon(Icons.login),
+                label: const Text('KOANにログイン'),
               ),
             ],
           ),
         ),
+      );
+    }
 
-        // ------------------------------------------ AI自動振り分け
+    final noticesAsync = ref.watch(noticesProvider);
+    final notices = ref.watch(filteredNoticesProvider);
+    final tab = ref.watch(noticeTabProvider);
+    final classifying = ref.watch(aiClassifyingProvider);
+
+    return Column(
+      children: [
+        // 検索
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: TextField(
+            controller: _searchController,
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: 'キーワードで検索',
+              prefixIcon: const Icon(Icons.search, size: 20),
+              suffixIcon: _searchController.text.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.clear, size: 18),
+                      onPressed: () {
+                        _searchController.clear();
+                        ref.read(noticeSearchQueryProvider.notifier).state =
+                            '';
+                        setState(() {});
+                      },
+                    ),
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (value) {
+              ref.read(noticeSearchQueryProvider.notifier).state = value;
+              setState(() {});
+            },
+          ),
+        ),
+
+        // AI自動振り分け
         Card(
           margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
           child: Column(
             children: [
               ListTile(
                 dense: true,
-                leading: Icon(Icons.filter_alt_outlined,
-                    color: scheme.primary),
+                leading:
+                    Icon(Icons.filter_alt_outlined, color: scheme.primary),
                 title: Text(
                   'AI自動振り分け',
                   style: theme.textTheme.titleSmall
                       ?.copyWith(fontWeight: FontWeight.bold),
                 ),
+                subtitle: const Text('条件に合う掲示を「重要」タブに集約します'),
                 trailing: Icon(
-                  _aiCardExpanded ? Icons.expand_less : Icons.expand_more,
-                ),
+                    _aiCardExpanded ? Icons.expand_less : Icons.expand_more),
                 onTap: () =>
                     setState(() => _aiCardExpanded = !_aiCardExpanded),
               ),
@@ -160,7 +168,7 @@ class _NoticesScreenState extends ConsumerState<NoticesScreen> {
                         controller: _conditionController,
                         decoration: const InputDecoration(
                           isDense: true,
-                          hintText: '重要にしたい条件・キーワード（例: 休講 奨学金 試験）',
+                          hintText: '条件・キーワード（例: 休講 奨学金 試験）',
                           border: OutlineInputBorder(),
                         ),
                       ),
@@ -188,39 +196,24 @@ class _NoticesScreenState extends ConsumerState<NoticesScreen> {
           ),
         ),
 
-        // ------------------------------------------ カテゴリタブ（KOAN準拠）
+        // カテゴリタブ（KOAN準拠の12タブ）
         SizedBox(
           height: 48,
           child: ListView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             children: [
+              // 「重要」= AI重要判定 or ブックマーク の統合専用タブ
               ChoiceChip(
-                label: const Text('すべて'),
-                selected: tab == null,
-                onSelected: (_) =>
-                    ref.read(noticeTabProvider.notifier).state = null,
-              ),
-              const SizedBox(width: 8),
-              FilterChip(
                 avatar: Icon(
-                  bookmarkOnly ? Icons.bookmark : Icons.bookmark_outline,
+                  Icons.star,
                   size: 16,
+                  color: tab == 'important' ? Colors.amber.shade800 : null,
                 ),
-                label: const Text('ブックマーク'),
-                selected: bookmarkOnly,
-                onSelected: (v) => ref
-                    .read(noticeBookmarkFilterProvider.notifier)
-                    .state = v,
-              ),
-              const SizedBox(width: 8),
-              ChoiceChip(
-                avatar: const Icon(Icons.star, size: 16),
                 label: const Text('重要'),
                 selected: tab == 'important',
-                onSelected: (_) => ref
-                    .read(noticeTabProvider.notifier)
-                    .state = 'important',
+                onSelected: (_) =>
+                    ref.read(noticeTabProvider.notifier).state = 'important',
               ),
               for (final category in NoticeCategory.values) ...[
                 const SizedBox(width: 8),
@@ -235,35 +228,80 @@ class _NoticesScreenState extends ConsumerState<NoticesScreen> {
           ),
         ),
 
-        // ------------------------------------------------ 掲示リスト
+        // 掲示リスト
         Expanded(
-          child: notices.isEmpty
-              ? Center(
-                  child: Text(
-                    '該当する掲示はありません',
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.only(bottom: 24),
-                  itemCount: notices.length,
-                  itemBuilder: (context, index) {
-                    final notice = notices[index];
-                    return _NoticeCard(
-                      notice: notice,
-                      onTap: () => _showDetail(notice.id),
-                    );
-                  },
-                ),
+          child: noticesAsync.isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : noticesAsync.hasError
+                  ? _ErrorView(
+                      message: '${noticesAsync.error}',
+                      onRetry: () => ref.invalidate(noticesProvider),
+                    )
+                  : notices.isEmpty
+                      ? Center(
+                          child: Text(
+                            tab == 'important'
+                                ? '重要な掲示はまだありません\n（AI自動振り分け・ブックマークで追加）'
+                                : '該当する掲示はありません',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                                color: scheme.onSurfaceVariant),
+                          ),
+                        )
+                      : RefreshIndicator(
+                          onRefresh: () =>
+                              ref.read(noticesProvider.notifier).refresh(),
+                          child: ListView.builder(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.only(bottom: 24),
+                            itemCount: notices.length,
+                            itemBuilder: (context, index) {
+                              final notice = notices[index];
+                              return _NoticeCard(
+                                notice: notice,
+                                onTap: () => _showDetail(notice.id),
+                              );
+                            },
+                          ),
+                        ),
         ),
       ],
     );
   }
 }
 
-/// 掲示1件分のカード。
-/// 既読チェックボックス・ブックマークボタン付き。休講・教室変更は強調表示。
+class _ErrorView extends StatelessWidget {
+  const _ErrorView({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.error_outline, size: 56, color: theme.colorScheme.error),
+            const SizedBox(height: 16),
+            Text(message, textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('再試行'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 掲示カード。既読チェックボックス・ブックマークボタン付き。授業掲示は強調表示。
 class _NoticeCard extends ConsumerWidget {
   const _NoticeCard({required this.notice, required this.onTap});
 
@@ -294,13 +332,12 @@ class _NoticeCard extends ConsumerWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 既読 / 未読チェックボックス
               Tooltip(
                 message: notice.isRead ? '既読（タップで未読に戻す）' : '未読（タップで既読にする）',
                 child: Checkbox(
                   value: notice.isRead,
                   onChanged: (_) => ref
-                      .read(noticesProvider.notifier)
+                      .read(noticeFlagsProvider.notifier)
                       .toggleRead(notice.id),
                 ),
               ),
@@ -351,7 +388,6 @@ class _NoticeCard extends ConsumerWidget {
                   ),
                 ),
               ),
-              // ブックマーク
               IconButton(
                 tooltip: notice.isBookmarked ? 'ブックマーク解除' : 'ブックマーク',
                 icon: Icon(
@@ -361,7 +397,7 @@ class _NoticeCard extends ConsumerWidget {
                   color: notice.isBookmarked ? scheme.primary : null,
                 ),
                 onPressed: () => ref
-                    .read(noticesProvider.notifier)
+                    .read(noticeFlagsProvider.notifier)
                     .toggleBookmark(notice.id),
               ),
             ],
@@ -372,74 +408,16 @@ class _NoticeCard extends ConsumerWidget {
   }
 }
 
-/// 掲示詳細シート: 既読切替・ブックマーク・再通知・KOANで開く
+/// 掲示詳細シート: 既読切替・ブックマーク・KOANで開く（再通知機能は廃止）
 class _NoticeDetailSheet extends ConsumerWidget {
   const _NoticeDetailSheet({required this.noticeId});
 
   final String noticeId;
 
-  Future<void> _snooze(
-      BuildContext context, WidgetRef ref, Notice notice) async {
-    final now = DateTime.now();
-    final selected = await showModalBottomSheet<DateTime>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 4),
-              child: Text(
-                '再通知のタイミング',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.snooze),
-              title: const Text('10分後'),
-              onTap: () => Navigator.of(sheetContext)
-                  .pop(now.add(const Duration(minutes: 10))),
-            ),
-            ListTile(
-              leading: const Icon(Icons.snooze),
-              title: const Text('1時間後'),
-              onTap: () => Navigator.of(sheetContext)
-                  .pop(now.add(const Duration(hours: 1))),
-            ),
-            ListTile(
-              leading: const Icon(Icons.snooze),
-              title: const Text('3時間後'),
-              onTap: () => Navigator.of(sheetContext)
-                  .pop(now.add(const Duration(hours: 3))),
-            ),
-            ListTile(
-              leading: const Icon(Icons.wb_sunny_outlined),
-              title: const Text('明日の朝9時'),
-              onTap: () => Navigator.of(sheetContext).pop(
-                DateTime(now.year, now.month, now.day + 1, 9),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (selected == null || !context.mounted) return;
-
-    await NotificationService.instance.scheduleNoticeReminder(
-      notice: notice,
-      at: selected,
-    );
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('${dateTimeLabel(selected)} に再通知します')),
-    );
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notice = ref
-        .watch(noticesProvider)
+        .watch(mergedNoticesProvider)
         .where((n) => n.id == noticeId)
         .firstOrNull;
     if (notice == null) return const SizedBox.shrink();
@@ -486,8 +464,6 @@ class _NoticeDetailSheet extends ConsumerWidget {
               style: theme.textTheme.bodyMedium?.copyWith(height: 1.7),
             ),
             const SizedBox(height: 24),
-
-            // アクション行: 既読切替 / ブックマーク / 再通知
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -502,7 +478,7 @@ class _NoticeDetailSheet extends ConsumerWidget {
                   label: Text(notice.isRead ? '既読' : '未読'),
                   selected: notice.isRead,
                   onSelected: (_) => ref
-                      .read(noticesProvider.notifier)
+                      .read(noticeFlagsProvider.notifier)
                       .toggleRead(notice.id),
                 ),
                 FilterChip(
@@ -515,13 +491,8 @@ class _NoticeDetailSheet extends ConsumerWidget {
                   label: const Text('ブックマーク'),
                   selected: notice.isBookmarked,
                   onSelected: (_) => ref
-                      .read(noticesProvider.notifier)
+                      .read(noticeFlagsProvider.notifier)
                       .toggleBookmark(notice.id),
-                ),
-                ActionChip(
-                  avatar: const Icon(Icons.snooze, size: 16),
-                  label: const Text('再通知'),
-                  onPressed: () => _snooze(context, ref, notice),
                 ),
               ],
             ),
@@ -537,99 +508,6 @@ class _NoticeDetailSheet extends ConsumerWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// 掲示のプッシュ通知設定シート
-class _NoticeNotificationSheet extends ConsumerStatefulWidget {
-  const _NoticeNotificationSheet();
-
-  @override
-  ConsumerState<_NoticeNotificationSheet> createState() =>
-      _NoticeNotificationSheetState();
-}
-
-class _NoticeNotificationSheetState
-    extends ConsumerState<_NoticeNotificationSheet> {
-  late bool _enabled;
-  late bool _importantOnly;
-
-  @override
-  void initState() {
-    super.initState();
-    final s = ref.read(noticeNotificationSettingsProvider);
-    _enabled = s.enabled;
-    _importantOnly = s.importantOnly;
-  }
-
-  Future<void> _save() async {
-    await ref.read(noticeNotificationSettingsProvider.notifier).save(
-          NoticeNotificationSettings(
-            enabled: _enabled,
-            importantOnly: _importantOnly,
-          ),
-        );
-    if (!mounted) return;
-    Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('掲示の通知設定を保存しました')),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        8,
-        20,
-        MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '掲示の通知設定',
-            style: theme.textTheme.titleLarge
-                ?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'AI自動振り分けで重要と判定された掲示のプッシュ通知と、各掲示の再通知（スヌーズ）の設定です。',
-            style: theme.textTheme.bodySmall
-                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('掲示のプッシュ通知'),
-            subtitle: const Text('重要と判定された掲示を通知します'),
-            value: _enabled,
-            onChanged: (v) => setState(() => _enabled = v),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('重要バッジ付きのみ通知'),
-            subtitle: const Text('OFFにするとすべての新着掲示を通知対象にします'),
-            value: _importantOnly,
-            onChanged: _enabled
-                ? (v) => setState(() => _importantOnly = v)
-                : null,
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: _save,
-              icon: const Icon(Icons.save_outlined),
-              label: const Text('保存する'),
-            ),
-          ),
-        ],
       ),
     );
   }

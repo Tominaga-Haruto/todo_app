@@ -7,7 +7,7 @@ import '../../models/assignment.dart';
 import '../../providers/assignment_providers.dart';
 import '../../providers/settings_providers.dart';
 
-/// 課題詳細画面: ステータス管理・CLE評価・添付ファイル
+/// 課題詳細画面: 科目名・ステータス管理・CLE評価
 class AssignmentDetailScreen extends ConsumerWidget {
   const AssignmentDetailScreen({super.key, required this.assignmentId});
 
@@ -35,36 +35,29 @@ class AssignmentDetailScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // ------------------------------------------------ タイトル
-          Row(
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: scheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  a.source,
-                  style: TextStyle(
-                    fontSize: 12,
+          // 科目名を目立たせて表示
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: scheme.primary,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.menu_book, size: 16, color: Colors.white),
+                const SizedBox(width: 6),
+                Text(
+                  a.courseName,
+                  style: const TextStyle(
+                    color: Colors.white,
                     fontWeight: FontWeight.bold,
-                    color: scheme.onPrimaryContainer,
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  a.courseName,
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           Text(
             a.title,
             style: theme.textTheme.titleLarge
@@ -72,7 +65,6 @@ class AssignmentDetailScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
 
-          // ------------------------------------------------ 期限
           Card(
             margin: EdgeInsets.zero,
             color: a.isDone
@@ -93,7 +85,6 @@ class AssignmentDetailScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
 
-          // ------------------------------------------------ ステータス
           Text(
             '進捗ステータス',
             style: theme.textTheme.titleSmall
@@ -116,7 +107,6 @@ class AssignmentDetailScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
 
-          // ------------------------------------------------ CLE評価
           Card(
             margin: EdgeInsets.zero,
             child: ListTile(
@@ -126,7 +116,7 @@ class AssignmentDetailScreen extends ConsumerWidget {
               ),
               title: const Text('CLE評価'),
               subtitle: a.score == null
-                  ? const Text('カレンダー連携では取得できません。CLEで確認してください。')
+                  ? const Text('未採点、またはCLE上で確認してください')
                   : null,
               trailing: Text(
                 a.score != null ? '${a.score} / ${a.maxScore} 点' : '—',
@@ -141,7 +131,6 @@ class AssignmentDetailScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
 
-          // ------------------------------------------------ 説明
           if (a.description.isNotEmpty) ...[
             Text(
               '課題内容',
@@ -156,35 +145,6 @@ class AssignmentDetailScreen extends ConsumerWidget {
             const SizedBox(height: 16),
           ],
 
-          // ------------------------------------------------ 添付ファイル
-          if (a.attachments.isNotEmpty) ...[
-            Text(
-              '添付ファイル（${a.attachments.length}）',
-              style: theme.textTheme.titleSmall
-                  ?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Card(
-              margin: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  for (final f in a.attachments)
-                    ListTile(
-                      leading: Icon(f.icon, color: scheme.primary),
-                      title: Text(
-                        f.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(f.sizeLabel),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-          ],
-
-          // ------------------------------------------------ CLEで開く
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(

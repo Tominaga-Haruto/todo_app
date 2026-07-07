@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/assignment_providers.dart';
 import '../providers/lecture_providers.dart';
+import '../providers/notice_providers.dart';
 import '../providers/settings_providers.dart';
 import '../widgets/link_settings_sheet.dart';
 import '../widgets/notification_settings_sheet.dart';
@@ -41,9 +42,10 @@ class MainShell extends ConsumerWidget {
             onPressed: () {
               ref.invalidate(assignmentsProvider);
               ref.invalidate(lecturesProvider);
+              ref.invalidate(noticesProvider);
               ref.invalidate(googleEventsProvider);
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('KOAN / CLE のデータを再取得しています...')),
+                const SnackBar(content: Text('データを再取得しています...')),
               );
             },
           ),
@@ -53,9 +55,9 @@ class MainShell extends ConsumerWidget {
             onPressed: () =>
                 _openSheet(context, const NotificationSettingsSheet()),
           ),
-          // 歯車アイコン: KOAN / CLE 連携設定
+          // 歯車アイコン: KOAN / CLE / Google 連携設定
           IconButton(
-            tooltip: 'KOAN / CLE 連携設定',
+            tooltip: '連携設定',
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => _openSheet(context, const LinkSettingsSheet()),
           ),

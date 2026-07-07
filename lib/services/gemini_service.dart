@@ -14,14 +14,16 @@ class GeminiException implements Exception {
   String toString() => message;
 }
 
-/// Gemini APIを使った掲示の重要度自動判定。
-/// APIキーは .env の GEMINI_API_KEY から読み込む（ハードコード禁止）。
+/// AI自動振り分け（掲示の重要度判定）サービス。
+/// バックエンドは Gemini API（gemini-2.5-flash）。APIキーは .env から読み込み、
+/// コードにはハードコードしない。UI上には「Gemini」の表記は出さない。
 class GeminiService {
   const GeminiService();
 
+  static const _model = 'gemini-2.5-flash';
   static const _endpoint =
       'https://generativelanguage.googleapis.com/v1beta/models/'
-      'gemini-2.0-flash:generateContent';
+      '$_model:generateContent';
 
   /// ユーザーが設定した条件・キーワードに基づき、重要な掲示のID集合を返す
   Future<Set<String>> pickImportantNoticeIds({
@@ -95,7 +97,6 @@ ${jsonEncode(noticesJson)}
       throw GeminiException('AI判定に失敗しました ($detail)');
     }
 
-    // レスポンスからテキスト部分を取り出す
     final String text;
     try {
       final data =
@@ -108,7 +109,6 @@ ${jsonEncode(noticesJson)}
       throw const GeminiException('AIの応答を解析できませんでした');
     }
 
-    // ```json フェンス等を除去してJSON配列としてパース
     var cleaned = text.trim();
     if (cleaned.startsWith('```')) {
       cleaned = cleaned

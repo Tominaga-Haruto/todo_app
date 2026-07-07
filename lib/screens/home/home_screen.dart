@@ -6,6 +6,7 @@ import '../../core/utils.dart';
 import '../../models/assignment.dart';
 import '../../providers/assignment_providers.dart';
 import '../../providers/lecture_providers.dart';
+import '../../providers/session_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../widgets/assignment_card.dart';
 import '../../widgets/lecture_tile.dart';
@@ -24,11 +25,11 @@ class HomeScreen extends ConsumerWidget {
     final todayAssignments = ref.watch(todayAssignmentsProvider);
     final todayLectures = ref.watch(todayLecturesProvider);
     final upcoming = ref.watch(upcomingAssignmentsProvider);
-    final linkSettings = ref.watch(linkSettingsProvider);
+    final conn = ref.watch(connectionStateProvider);
     final theme = Theme.of(context);
 
-    final isSyncing = (assignmentsAsync.isLoading && linkSettings.cleConnected) ||
-        (lecturesAsync.isLoading && linkSettings.koanConnected);
+    final isSyncing = (assignmentsAsync.isLoading && conn.cle) ||
+        (lecturesAsync.isLoading && conn.koan);
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -65,8 +66,7 @@ class HomeScreen extends ConsumerWidget {
               child: LinearProgressIndicator(),
             ),
 
-          // 連携未設定の案内
-          if (!linkSettings.koanConnected && !linkSettings.cleConnected)
+          if (!conn.koan && !conn.cle)
             _SetupPromptCard(
               onOpenSettings: () => showModalBottomSheet<void>(
                 context: context,
@@ -77,7 +77,6 @@ class HomeScreen extends ConsumerWidget {
               ),
             ),
 
-          // 取得エラーの表示
           if (assignmentsAsync.hasError)
             _ErrorCard(
               title: 'CLEの取得に失敗しました',
@@ -91,7 +90,6 @@ class HomeScreen extends ConsumerWidget {
               onRetry: () => ref.invalidate(lecturesProvider),
             ),
 
-          // ------------------------------------------ 締切カウントダウン
           const SectionHeader('締切カウントダウン'),
           if (upcoming.isEmpty)
             const _EmptyCard(message: '未提出の課題はありません')
@@ -114,7 +112,6 @@ class HomeScreen extends ConsumerWidget {
               ),
           ],
 
-          // ------------------------------------------------ 今日の課題
           SectionHeader(
             '今日の課題',
             trailing: Text('${todayAssignments.length}件'),
@@ -124,7 +121,6 @@ class HomeScreen extends ConsumerWidget {
           else
             for (final a in todayAssignments) AssignmentCard(assignment: a),
 
-          // ------------------------------------------------ 今日の授業
           SectionHeader(
             '今日の授業',
             trailing: Text('${todayLectures.length}コマ'),
@@ -134,7 +130,6 @@ class HomeScreen extends ConsumerWidget {
           else
             for (final l in todayLectures) LectureTile(lecture: l),
 
-          // ------------------------------------------------ 外部リンク
           const SectionHeader('外部リンク'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -198,7 +193,7 @@ class _SetupPromptCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'カレンダー共有URL（.ics）を設定すると、課題と授業日程を自動取得します。',
+              'ログインすると、課題と授業日程を自動取得します。',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 8),
@@ -265,7 +260,6 @@ class _ErrorCard extends StatelessWidget {
   }
 }
 
-/// 一番近い締切の大きなカウントダウンカード
 class _CountdownCard extends StatelessWidget {
   const _CountdownCard({required this.assignment, required this.now});
 
@@ -312,10 +306,8 @@ class _CountdownCard extends StatelessWidget {
               style: theme.textTheme.titleMedium
                   ?.copyWith(fontWeight: FontWeight.bold),
             ),
-            Text(
-              assignment.courseName,
-              style: theme.textTheme.bodySmall,
-            ),
+            Text('${assignment.courseName} の課題',
+                style: theme.textTheme.bodySmall),
             const SizedBox(height: 12),
             Text(
               formatCountdown(remaining),
@@ -336,7 +328,6 @@ class _CountdownCard extends StatelessWidget {
   }
 }
 
-/// 2件目以降の小さなカウントダウン行
 class _MiniCountdownRow extends StatelessWidget {
   const _MiniCountdownRow({required this.assignment, required this.now});
 

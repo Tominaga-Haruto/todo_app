@@ -5,11 +5,12 @@ import 'package:table_calendar/table_calendar.dart';
 import '../../core/utils.dart';
 import '../../models/assignment.dart';
 import '../../providers/assignment_providers.dart';
-import '../../providers/settings_providers.dart';
+import '../../providers/session_providers.dart';
+import '../../services/session_manager.dart';
 import '../../widgets/assignment_card.dart';
 import '../../widgets/calendar_event_labels.dart';
 import '../../widgets/link_settings_sheet.dart';
-import 'attachments_screen.dart';
+import '../auth/webview_login_screen.dart';
 
 /// 課題画面（左タブ）: リスト / カレンダーのトグル切り替え
 class AssignmentsScreen extends ConsumerWidget {
@@ -17,15 +18,15 @@ class AssignmentsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final linkSettings = ref.watch(linkSettingsProvider);
+    final conn = ref.watch(connectionStateProvider);
     final assignmentsAsync = ref.watch(assignmentsProvider);
     final view = ref.watch(assignmentViewProvider);
     final dateFilter = ref.watch(assignmentDateFilterProvider);
 
-    // CLE未連携の場合は設定を促す
-    if (!linkSettings.cleConnected) {
-      return _SetupPrompt(
-        message: 'CLEのカレンダー共有URL（.ics）が未設定です。\n連携すると課題を自動取得します。',
+    if (!conn.cle) {
+      return _LoginPrompt(
+        message: 'CLEに未ログインです。\nログインすると課題を自動取得します。',
+        onLogin: () => openWebViewLogin(context, ScrapeTarget.cle),
         onOpenSettings: () => _openLinkSettings(context),
       );
     }
@@ -39,39 +40,23 @@ class AssignmentsScreen extends ConsumerWidget {
       data: (assignments) => Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SegmentedButton<AssignmentView>(
-                    segments: const [
-                      ButtonSegment(
-                        value: AssignmentView.list,
-                        label: Text('リスト'),
-                        icon: Icon(Icons.view_list_outlined),
-                      ),
-                      ButtonSegment(
-                        value: AssignmentView.calendar,
-                        label: Text('カレンダー'),
-                        icon: Icon(Icons.calendar_month_outlined),
-                      ),
-                    ],
-                    selected: {view},
-                    onSelectionChanged: (s) => ref
-                        .read(assignmentViewProvider.notifier)
-                        .state = s.first,
-                  ),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: SegmentedButton<AssignmentView>(
+              segments: const [
+                ButtonSegment(
+                  value: AssignmentView.list,
+                  label: Text('リスト'),
+                  icon: Icon(Icons.view_list_outlined),
                 ),
-                IconButton(
-                  tooltip: 'CLE添付ファイル一覧',
-                  icon: const Icon(Icons.folder_open_outlined),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const AttachmentsScreen(),
-                    ),
-                  ),
+                ButtonSegment(
+                  value: AssignmentView.calendar,
+                  label: Text('カレンダー'),
+                  icon: Icon(Icons.calendar_month_outlined),
                 ),
               ],
+              selected: {view},
+              onSelectionChanged: (s) =>
+                  ref.read(assignmentViewProvider.notifier).state = s.first,
             ),
           ),
           if (view == AssignmentView.list && dateFilter != null)
@@ -112,10 +97,15 @@ class AssignmentsScreen extends ConsumerWidget {
   }
 }
 
-class _SetupPrompt extends StatelessWidget {
-  const _SetupPrompt({required this.message, required this.onOpenSettings});
+class _LoginPrompt extends StatelessWidget {
+  const _LoginPrompt({
+    required this.message,
+    required this.onLogin,
+    required this.onOpenSettings,
+  });
 
   final String message;
+  final VoidCallback onLogin;
   final VoidCallback onOpenSettings;
 
   @override
@@ -127,11 +117,7 @@ class _SetupPrompt extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              Icons.link_off,
-              size: 56,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+            Icon(Icons.login, size: 56, color: theme.colorScheme.onSurfaceVariant),
             const SizedBox(height: 16),
             Text(
               message,
@@ -141,9 +127,13 @@ class _SetupPrompt extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             FilledButton.icon(
+              onPressed: onLogin,
+              icon: const Icon(Icons.login),
+              label: const Text('CLEにログイン'),
+            ),
+            TextButton(
               onPressed: onOpenSettings,
-              icon: const Icon(Icons.settings_outlined),
-              label: const Text('連携設定を開く'),
+              child: const Text('連携設定を開く'),
             ),
           ],
         ),
@@ -198,9 +188,7 @@ class _AssignmentListView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final filtered = dateFilter == null
         ? [...assignments]
-        : assignments
-            .where((a) => isSameDay(a.dueDate, dateFilter))
-            .toList();
+        : assignments.where((a) => isSameDay(a.dueDate, dateFilter)).toList();
     filtered.sort((a, b) => a.dueDate.compareTo(b.dueDate));
 
     if (filtered.isEmpty) {
@@ -214,7 +202,6 @@ class _AssignmentListView extends ConsumerWidget {
       );
     }
 
-    // 日付ごとにグルーピング
     final groups = <DateTime, List<Assignment>>{};
     for (final a in filtered) {
       groups.putIfAbsent(dateOnly(a.dueDate), () => []).add(a);
@@ -249,8 +236,7 @@ class _AssignmentListView extends ConsumerWidget {
   }
 }
 
-/// 課題カレンダー。予定はドットではなく課題名テキストで直接表示する。
-/// 日付タップで対象日のリスト表示に遷移する。
+/// 課題カレンダー。予定はドットではなく課題名テキスト（白抜き）で表示。
 class _AssignmentCalendarView extends ConsumerStatefulWidget {
   const _AssignmentCalendarView({required this.assignments});
 
@@ -281,7 +267,7 @@ class _AssignmentCalendarViewState
           startingDayOfWeek: StartingDayOfWeek.monday,
           calendarFormat: CalendarFormat.month,
           availableCalendarFormats: const {CalendarFormat.month: '月'},
-          rowHeight: 64,
+          rowHeight: 66,
           headerStyle: const HeaderStyle(
             formatButtonVisible: false,
             titleCentered: true,
@@ -291,7 +277,6 @@ class _AssignmentCalendarViewState
               .where((a) => isSameDay(a.dueDate, day))
               .toList(),
           onDaySelected: (selected, focused) {
-            // タップした日のリスト表示へ遷移
             ref.read(assignmentDateFilterProvider.notifier).state =
                 dateOnly(selected);
             ref.read(assignmentViewProvider.notifier).state =
@@ -310,7 +295,6 @@ class _AssignmentCalendarViewState
             ),
           ),
           calendarBuilders: CalendarBuilders(
-            // ドットの代わりに課題名テキストをセルに直接表示
             markerBuilder: (context, day, events) => buildCalendarEventLabels(
               context: context,
               events: events,

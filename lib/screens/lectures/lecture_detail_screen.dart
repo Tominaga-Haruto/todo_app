@@ -100,12 +100,12 @@ class LectureDetailScreen extends StatelessWidget {
             child: FilledButton.icon(
               onPressed: () => openExternalUrl(
                 context,
-                hasSyllabusUrl ? lecture.syllabusUrl : AppConstants.koanUrl,
+                hasSyllabusUrl
+                    ? lecture.syllabusUrl
+                    : AppConstants.koanSyllabusUrl,
               ),
               icon: const Icon(Icons.open_in_new),
-              label: Text(
-                hasSyllabusUrl ? 'KOANシラバスを開く' : 'KOANを開く（シラバス検索）',
-              ),
+              label: const Text('KOANシラバスを開く'),
             ),
           ),
         ],

@@ -16,35 +16,7 @@ enum AssignmentStatus {
       AssignmentStatus.values[(index + 1) % AssignmentStatus.values.length];
 }
 
-/// CLE添付ファイル（iCalendarには含まれないため、現状は常に空）
-class AttachmentFile {
-  const AttachmentFile({required this.name, required this.sizeLabel});
-
-  final String name;
-  final String sizeLabel;
-
-  IconData get icon {
-    final ext = name.split('.').last.toLowerCase();
-    switch (ext) {
-      case 'pdf':
-        return Icons.picture_as_pdf;
-      case 'csv':
-      case 'xlsx':
-        return Icons.table_chart;
-      case 'zip':
-        return Icons.folder_zip;
-      case 'png':
-      case 'jpg':
-        return Icons.image;
-      case 'docx':
-        return Icons.description;
-      default:
-        return Icons.insert_drive_file;
-    }
-  }
-}
-
-/// 課題（CLEのiCalendarフィードから取得）
+/// 課題（CLEのスクレイピングで取得）
 class Assignment {
   const Assignment({
     required this.id,
@@ -56,26 +28,22 @@ class Assignment {
     this.url = '',
     this.score,
     this.maxScore = 100,
-    this.attachments = const [],
     this.source = 'CLE',
   });
 
   final String id;
   final String title;
+
+  /// 科目名（何の授業の課題か）
   final String courseName;
   final DateTime dueDate;
   final AssignmentStatus status;
   final String description;
-
-  /// iCalendarのURLプロパティ（課題ページへのリンク）
   final String url;
 
-  /// CLEの評価（点数）。iCalendarには含まれないため現状は常にnull。
+  /// CLEの評価（点数）。未採点なら null。
   final int? score;
   final int maxScore;
-  final List<AttachmentFile> attachments;
-
-  /// 'CLE' または 'KOAN'
   final String source;
 
   bool get isDone => status == AssignmentStatus.done;
@@ -90,7 +58,6 @@ class Assignment {
         url: url,
         score: score ?? this.score,
         maxScore: maxScore,
-        attachments: attachments,
         source: source,
       );
 }

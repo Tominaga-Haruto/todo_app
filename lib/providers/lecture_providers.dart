@@ -4,29 +4,18 @@ import 'package:table_calendar/table_calendar.dart';
 import '../core/utils.dart';
 import '../models/lecture.dart';
 import 'service_providers.dart';
-import 'settings_providers.dart';
+import 'session_providers.dart';
 
-/// KOANのiCalendarフィードから授業予定を取得するNotifier
+/// KOANをスクレイピングして授業予定を取得するNotifier
 class LecturesNotifier extends AsyncNotifier<List<Lecture>> {
   @override
   Future<List<Lecture>> build() async {
-    final koanUrl = ref.watch(linkSettingsProvider.select((s) => s.koanUrl));
-    if (koanUrl.trim().isEmpty) return const [];
+    final connected = ref.watch(
+        connectionProvider.select((s) => s.valueOrNull?.koan ?? false));
+    if (!connected) return const [];
 
-    final events = await ref.read(icsServiceProvider).fetchEvents(koanUrl);
-    final lectures = [
-      for (final e in events)
-        Lecture(
-          id: e.uid,
-          name: e.summary,
-          start: e.start,
-          end: e.end ?? e.start.add(const Duration(minutes: 90)),
-          room: e.location,
-          description: e.description,
-          syllabusUrl: e.url,
-        ),
-    ]..sort((a, b) => a.start.compareTo(b.start));
-    return lectures;
+    final lectures = await ref.read(koanScraperProvider).fetchLectures();
+    return [...lectures]..sort((a, b) => a.start.compareTo(b.start));
   }
 
   Future<void> refresh() async {
@@ -55,12 +44,12 @@ final lectureCalendarFormatProvider =
 final showAssignmentsOnLectureCalendarProvider =
     StateProvider<bool>((ref) => true);
 
-/// Google Calendar APIから取得した予定（連携ONのときのみ取得）
+/// Google Calendar APIから取得した予定（Google連携ONのときのみ取得）
 class GoogleEventsNotifier extends AsyncNotifier<List<GoogleCalendarEvent>> {
   @override
   Future<List<GoogleCalendarEvent>> build() async {
-    final linked =
-        ref.watch(linkSettingsProvider.select((s) => s.googleLinked));
+    final linked = ref.watch(
+        connectionProvider.select((s) => s.valueOrNull?.google ?? false));
     if (!linked) return const [];
     return ref.read(googleCalendarServiceProvider).fetchEvents();
   }

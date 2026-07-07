@@ -1,107 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/app_constants.dart';
-import '../core/utils.dart';
+import '../providers/lecture_providers.dart';
 import '../providers/service_providers.dart';
-import '../providers/settings_providers.dart';
+import '../providers/session_providers.dart';
+import '../services/google_calendar_service.dart';
+import '../services/session_manager.dart';
+import '../screens/auth/webview_login_screen.dart';
 
-/// ヘッダーの歯車ボタンから開く KOAN / CLE 連携設定シート。
-/// .ics URLの登録と、実際にダウンロード・パースを行う接続テストを提供する。
-class LinkSettingsSheet extends ConsumerStatefulWidget {
+/// ヘッダーの歯車ボタンから開く連携設定シート。
+/// KOAN / CLE のWebViewログインと、GoogleカレンダーのOAuth連携を管理する。
+class LinkSettingsSheet extends ConsumerWidget {
   const LinkSettingsSheet({super.key});
 
   @override
-  ConsumerState<LinkSettingsSheet> createState() => _LinkSettingsSheetState();
-}
-
-class _LinkSettingsSheetState extends ConsumerState<LinkSettingsSheet> {
-  late final TextEditingController _koanController;
-  late final TextEditingController _cleController;
-  bool _testingKoan = false;
-  bool _testingCle = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final settings = ref.read(linkSettingsProvider);
-    _koanController = TextEditingController(text: settings.koanUrl);
-    _cleController = TextEditingController(text: settings.cleUrl);
-  }
-
-  @override
-  void dispose() {
-    _koanController.dispose();
-    _cleController.dispose();
-    super.dispose();
-  }
-
-  /// 実際に.icsをダウンロード・パースして接続確認する
-  Future<void> _test(LinkTarget target) async {
-    final controller =
-        target == LinkTarget.koan ? _koanController : _cleController;
-    final url = controller.text.trim();
-    final name = target == LinkTarget.koan ? 'KOAN' : 'CLE';
-    if (url.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$name のURLを入力してください')),
-      );
-      return;
-    }
-
-    setState(() {
-      if (target == LinkTarget.koan) {
-        _testingKoan = true;
-      } else {
-        _testingCle = true;
-      }
-    });
-
-    try {
-      final events = await ref.read(icsServiceProvider).fetchEvents(url);
-      await ref.read(linkSettingsProvider.notifier).setUrl(target, url);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$name 接続成功: ${events.length}件の予定を取得しました'),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$name 接続エラー: $e'),
-          backgroundColor: Theme.of(context).colorScheme.error,
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          if (target == LinkTarget.koan) {
-            _testingKoan = false;
-          } else {
-            _testingCle = false;
-          }
-        });
-      }
-    }
-  }
-
-  Future<void> _save() async {
-    final notifier = ref.read(linkSettingsProvider.notifier);
-    await notifier.setUrl(LinkTarget.koan, _koanController.text.trim());
-    await notifier.setUrl(LinkTarget.cle, _cleController.text.trim());
-    if (!mounted) return;
-    Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('連携設定を保存しました。データを再取得します。')),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final settings = ref.watch(linkSettingsProvider);
+    final conn = ref.watch(connectionStateProvider);
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -116,46 +31,34 @@ class _LinkSettingsSheetState extends ConsumerState<LinkSettingsSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'KOAN / CLE 連携設定',
+              '連携設定',
               style: theme.textTheme.titleLarge
                   ?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 4),
             Text(
-              '各システムのカレンダー共有URL（.ics）を設定してください。'
-              '接続テストで実際にダウンロード・解析を行います。',
+              'KOAN / CLE はログイン画面で認証すると、以降は自動でデータを取得します。'
+              'Googleカレンダーはアカウント連携で予定を統合表示します。',
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 20),
-            _ServiceSection(
+
+            _ScrapeServiceTile(
+              target: ScrapeTarget.koan,
               name: 'KOAN',
-              controller: _koanController,
-              connected: settings.koanConnected,
-              testing: _testingKoan,
-              hint: 'https://koan.osaka-u.ac.jp/... (.ics)',
-              siteUrl: AppConstants.koanUrl,
-              onTest: () => _test(LinkTarget.koan),
+              subtitle: '授業日程・掲示を取得',
+              connected: conn.koan,
             ),
-            const SizedBox(height: 20),
-            _ServiceSection(
+            const SizedBox(height: 12),
+            _ScrapeServiceTile(
+              target: ScrapeTarget.cle,
               name: 'CLE',
-              controller: _cleController,
-              connected: settings.cleConnected,
-              testing: _testingCle,
-              hint: 'https://www.cle.osaka-u.ac.jp/... (.ics)',
-              siteUrl: AppConstants.cleUrl,
-              onTest: () => _test(LinkTarget.cle),
+              subtitle: '課題・期限を取得',
+              connected: conn.cle,
             ),
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _save,
-                icon: const Icon(Icons.save_outlined),
-                label: const Text('保存する'),
-              ),
-            ),
+            const SizedBox(height: 12),
+            const _GoogleTile(),
           ],
         ),
       ),
@@ -163,102 +66,207 @@ class _LinkSettingsSheetState extends ConsumerState<LinkSettingsSheet> {
   }
 }
 
-class _ServiceSection extends StatelessWidget {
-  const _ServiceSection({
+/// KOAN/CLE のログイン・ログアウトタイル
+class _ScrapeServiceTile extends ConsumerWidget {
+  const _ScrapeServiceTile({
+    required this.target,
     required this.name,
-    required this.controller,
+    required this.subtitle,
     required this.connected,
-    required this.testing,
-    required this.hint,
-    required this.siteUrl,
-    required this.onTest,
   });
 
+  final ScrapeTarget target;
   final String name;
-  final TextEditingController controller;
+  final String subtitle;
   final bool connected;
-  final bool testing;
-  final String hint;
-  final String siteUrl;
-  final VoidCallback onTest;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final statusColor = connected ? const Color(0xFF2E7D32) : Colors.grey;
+    final statusColor =
+        connected ? const Color(0xFF2E7D32) : theme.colorScheme.outline;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
           children: [
-            Text(
-              name,
-              style: theme.textTheme.titleMedium
-                  ?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: statusColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
+            CircleAvatar(
+              backgroundColor: statusColor.withValues(alpha: 0.15),
+              child: Icon(
+                connected ? Icons.check_circle : Icons.school_outlined,
+                color: statusColor,
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    connected ? Icons.check_circle : Icons.link_off,
-                    size: 14,
-                    color: statusColor,
+                  Row(
+                    children: [
+                      Text(
+                        name,
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        connected ? 'ログイン済み' : '未ログイン',
+                        style: theme.textTheme.labelSmall
+                            ?.copyWith(color: statusColor),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 4),
                   Text(
-                    connected ? 'URL設定済み' : '未設定',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: statusColor,
+                    subtitle,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ],
               ),
             ),
-            const Spacer(),
-            TextButton.icon(
-              onPressed: () => openExternalUrl(context, siteUrl),
-              icon: const Icon(Icons.open_in_new, size: 16),
-              label: Text('$nameを開く'),
-            ),
+            if (connected)
+              TextButton(
+                onPressed: () async {
+                  await ref
+                      .read(connectionProvider.notifier)
+                      .disconnect(target);
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('$name からログアウトしました')),
+                  );
+                },
+                child: const Text('ログアウト'),
+              )
+            else
+              FilledButton.tonal(
+                onPressed: () => openWebViewLogin(context, target),
+                child: const Text('ログイン'),
+              ),
           ],
         ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: controller,
-          keyboardType: TextInputType.url,
-          decoration: InputDecoration(
-            isDense: true,
-            labelText: '$name カレンダー共有URL (.ics)',
-            hintText: hint,
-            border: const OutlineInputBorder(),
-          ),
+      ),
+    );
+  }
+}
+
+/// GoogleカレンダーOAuthタイル
+class _GoogleTile extends ConsumerStatefulWidget {
+  const _GoogleTile();
+
+  @override
+  ConsumerState<_GoogleTile> createState() => _GoogleTileState();
+}
+
+class _GoogleTileState extends ConsumerState<_GoogleTile> {
+  bool _busy = false;
+
+  Future<void> _connect() async {
+    setState(() => _busy = true);
+    try {
+      final ok = await ref.read(googleCalendarServiceProvider).signIn();
+      if (ok) {
+        await ref.read(connectionProvider.notifier).onGoogleChanged();
+        ref.invalidate(googleEventsProvider);
+      }
+      if (!mounted) return;
+      if (ok) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Googleカレンダーと連携しました')),
+        );
+      }
+    } on GoogleCalendarException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$e'),
+          backgroundColor: Theme.of(context).colorScheme.error,
         ),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerRight,
-          child: OutlinedButton.icon(
-            onPressed: testing ? null : onTest,
-            icon: testing
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.wifi_tethering, size: 18),
-            label: Text(testing ? '接続テスト中...' : '接続テスト'),
-          ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _disconnect() async {
+    setState(() => _busy = true);
+    await ref.read(googleCalendarServiceProvider).signOut();
+    await ref.read(connectionProvider.notifier).onGoogleChanged();
+    ref.invalidate(googleEventsProvider);
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final connected = ref.watch(connectionStateProvider).google;
+    final statusColor =
+        connected ? const Color(0xFF2E7D32) : theme.colorScheme.outline;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            CircleAvatar(
+              backgroundColor: statusColor.withValues(alpha: 0.15),
+              child: Icon(
+                connected ? Icons.check_circle : Icons.event_outlined,
+                color: statusColor,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'Googleカレンダー',
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        connected ? '連携済み' : '未連携',
+                        style: theme.textTheme.labelSmall
+                            ?.copyWith(color: statusColor),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    '自分の予定を授業カレンダーに統合',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_busy)
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            else if (connected)
+              TextButton(onPressed: _disconnect, child: const Text('解除'))
+            else
+              FilledButton.tonal(
+                onPressed: _connect,
+                child: const Text('連携'),
+              ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

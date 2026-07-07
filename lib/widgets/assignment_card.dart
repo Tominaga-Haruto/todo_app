@@ -6,7 +6,7 @@ import '../models/assignment.dart';
 import '../providers/assignment_providers.dart';
 import '../screens/assignments/assignment_detail_screen.dart';
 
-/// 課題1件分のカード。タップで詳細、右側チップでステータス変更。
+/// 課題1件分のカード。科目名を目立つバッジで表示し、右側チップでステータス変更。
 class AssignmentCard extends ConsumerWidget {
   const AssignmentCard({
     super.key,
@@ -16,7 +16,7 @@ class AssignmentCard extends ConsumerWidget {
 
   final Assignment assignment;
 
-  /// true なら期限を「日付+時刻」で表示（ホーム画面などリスト外の文脈用）
+  /// true なら期限を「日付+時刻」で表示
   final bool showDate;
 
   @override
@@ -41,7 +41,7 @@ class AssignmentCard extends ConsumerWidget {
             children: [
               Container(
                 width: 4,
-                height: 60,
+                height: 64,
                 decoration: BoxDecoration(
                   color: a.status.color,
                   borderRadius: BorderRadius.circular(2),
@@ -52,26 +52,15 @@ class AssignmentCard extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        _SourceBadge(source: a.source),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            a.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall
-                                ?.copyWith(fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
+                    // 科目名バッジ（何の授業の課題かをひと目で）
+                    _CourseBadge(course: a.courseName),
+                    const SizedBox(height: 4),
                     Text(
-                      a.courseName,
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: subColor),
+                      a.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 4),
                     Row(
@@ -94,22 +83,13 @@ class AssignmentCard extends ConsumerWidget {
                             fontWeight: overdue ? FontWeight.bold : null,
                           ),
                         ),
-                        if (a.attachments.isNotEmpty) ...[
-                          const SizedBox(width: 10),
-                          Icon(Icons.attach_file, size: 14, color: subColor),
-                          Text(
-                            '${a.attachments.length}',
-                            style: theme.textTheme.bodySmall
-                                ?.copyWith(color: subColor),
-                          ),
-                        ],
                         if (a.score != null) ...[
                           const SizedBox(width: 10),
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 6, vertical: 1),
                             decoration: BoxDecoration(
-                              color: Colors.amber.withValues(alpha: 0.2),
+                              color: Colors.amber.withValues(alpha: 0.25),
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
@@ -135,28 +115,35 @@ class AssignmentCard extends ConsumerWidget {
   }
 }
 
-/// CLE / KOAN の出所バッジ
-class _SourceBadge extends StatelessWidget {
-  const _SourceBadge({required this.source});
+/// 科目名バッジ（ソリッド背景＋白抜き）
+class _CourseBadge extends StatelessWidget {
+  const _CourseBadge({required this.course});
 
-  final String source;
+  final String course;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: scheme.primaryContainer,
-        borderRadius: BorderRadius.circular(4),
+        color: scheme.primary,
+        borderRadius: BorderRadius.circular(6),
       ),
-      child: Text(
-        source,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.bold,
-          color: scheme.onPrimaryContainer,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.menu_book, size: 12, color: Colors.white),
+          const SizedBox(width: 4),
+          Text(
+            course,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -180,7 +167,7 @@ class _StatusChip extends ConsumerWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
-            color: s.color.withValues(alpha: 0.12),
+            color: s.color.withValues(alpha: 0.14),
             borderRadius: BorderRadius.circular(16),
           ),
           child: Row(

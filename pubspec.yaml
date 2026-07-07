@@ -1,5 +1,5 @@
 name: handai_task_app
-description: "阪大生のためのタスク管理アプリ（KOAN / CLE 一元管理）"
+description: "阪大生向けタスク管理アプリ（KOAN / CLE スクレイピング連携）"
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -21,17 +21,24 @@ dependencies:
   url_launcher: ^6.3.1
   # 設定・掲示状態の永続化
   shared_preferences: ^2.5.2
-  # flutter_localizations が要求するバージョンに自動追従させる
   intl: any
 
-  # --- 実データ取得 ---
-  # iCalendar (.ics) のダウンロード / Gemini API 呼び出し
+  # --- スクレイピング（WebViewログイン + HTML解析）---
+  # KOAN / CLE のログイン画面表示（MFA/統合認証をユーザー自身が通過）
+  flutter_inappwebview: ^6.1.5
+  # スクレイピング用HTTP通信
   http: ^1.3.0
-  # .ics のパース
-  icalendar_parser: ^2.1.0
-  # APIキーの安全な読み込み (.env)
+  # HTMLパース（CSSセレクタでDOM抽出）
+  html: ^0.15.5
+  # セッションCookieの安全な永続化
+  flutter_secure_storage: ^9.2.4
+
+  # --- AI自動振り分け（Gemini API / キーは.envから）---
   flutter_dotenv: ^5.2.1
-  # Google Calendar API (サービスアカウント認証)
+
+  # --- Googleカレンダー連携（デスクトップOAuth 2.0）---
+  # google_sign_in は Windows 非対応のため使用しない。
+  # googleapis_auth の clientViaUserConsent（ループバック方式）を使用。
   googleapis: ^14.0.0
   googleapis_auth: ^2.0.0
 
@@ -48,6 +55,5 @@ flutter:
   uses-material-design: true
 
   assets:
-    # 機密情報 (gitignore済み)。ビルドに含めるためアセット宣言が必要。
+    # APIキー等の機密情報 (.gitignore済み)。ビルドに含めるためアセット宣言が必要。
     - .env
-    - credentials.json

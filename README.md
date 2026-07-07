@@ -1,82 +1,98 @@
 # 阪大タスク（handai_task_app）
 
-大阪大学の学生向けタスク管理アプリ。KOAN・CLEのカレンダー共有URL（.ics）から課題期限・授業日程を自動取得し、カレンダーで一元管理・ローカルプッシュ通知でリマインドする。iOS / Android / Windows 対応（ローカル実行前提）。
+大阪大学の学生向けタスク管理アプリ。大学が学外からの .ics カレンダー配信を遮断したため、
+**WebViewログイン + HTMLスクレイピング**方式でKOAN（授業・掲示）とCLE（課題）のデータを取得する。
+課題期限のローカルプッシュ通知、AI自動振り分け、Googleカレンダー統合（OAuth）に対応。
+
+## アーキテクチャ概要
+
+1. ユーザーがアプリ内WebView（`flutter_inappwebview`）でKOAN/CLEにログイン（統合認証・MFAを自身で通過）
+2. ログイン完了を検知し、`CookieManager`からセッションCookieを取得 → `flutter_secure_storage`で暗号化保存
+3. 以降は `http` でCookie付きGET → `html`パッケージでDOMパース → モデル化
+4. セッション切れ（統合認証へリダイレクト）を検知したら再ログインを促す
 
 ## セットアップ
-
-### 1. 依存パッケージ
 
 ```bash
 flutter pub get
 ```
 
-### 2. 機密情報の設定（コードへのハードコード禁止）
+`.env`（プロジェクト直下・gitignore済み）に Gemini APIキーを設定:
 
-| ファイル | 内容 |
-|---|---|
-| `.env` | `GEMINI_API_KEY`（AI自動振り分け用）、`GOOGLE_CALENDAR_ID`（Google連携用） |
-| `credentials.json` | Google Cloud のサービスアカウントJSONキー（ルートに配置済み） |
-
-`.env` はプロジェクト直下にあり、`flutter_dotenv` が起動時に読み込みます（未設定でも起動可。該当機能の利用時にエラーメッセージを表示）。
-
-Googleカレンダー連携を使う場合は、**対象カレンダーを `credentials.json` 内 `client_email` のアドレスに共有**しておく必要があります。
-
-### 3. 実行
-
-```bash
-flutter run          # Android / iOS
-flutter run -d windows
+```
+GEMINI_API_KEY=あなたのキー
 ```
 
-Android は `flutter_local_notifications` 用に desugaring を有効化済み（`android/app/build.gradle.kts`）。
+実行:
 
-### 4. KOAN / CLE の連携
+```bash
+flutter run            # Android / iOS
+```
 
-初回起動時のオンボーディング（またはヘッダーの歯車ボタン）で、各システムの **カレンダー共有URL（.ics）** を登録します。オンボーディング内のボタンからKOAN / CLEをブラウザで直接開けます。「接続テスト」で実際にダウンロード・パースを検証できます。
+Android は `flutter_local_notifications` 用の desugaring と通知権限を設定済み。
 
-## 主な機能
+### Googleカレンダー連携（OAuth）
 
-- **課題タブ**: CLEの.icsから課題を取得。リスト/カレンダー切替、進捗ステータス管理（永続化）、日付絞り込み
-- **授業タブ**: KOANの.icsから授業予定を取得。週/月カレンダー、課題の重ね表示、Google Calendar API統合
-- **カレンダー**: ドットではなく課題名・授業名テキストをセルに直接表示（見切れ許容）
-- **掲示タブ**: KOAN準拠のカテゴリタブ（すべて/休講/補講/教室変更/連絡事項/その他）、キーワード検索、ブックマーク、既読/未読管理、再通知（スヌーズ）、AI自動振り分け（重要バッジ付与 + プッシュ通知）
-- **通知**: `flutter_local_notifications` による実通知。期限前の複数タイミング（プリセット + 任意カスタム間隔）、繰り返し通知（間隔カスタム可）
+サービスアカウント方式は廃止し、`google_sign_in` によるOAuth 2.0に変更。
+初回連携時にGoogleの同意画面が出ます。事前にGoogle Cloudでの OAuth クライアントID登録が必要:
+
+- Android: パッケージ名 `com.example.handai_task_app` と署名SHA-1を登録
+- iOS: `ios/Runner/Info.plist` に REVERSED_CLIENT_ID のURLスキームを追加
+
+## ⚠️ 実装上の重要な注意
+
+### スクレイピングのセレクタは「仮実装」
+KOAN/CLEの実際のHTML構造（DOM）が不明なため、パース処理は仮のCSSセレクタです。
+実DOMが判明したら、以下の**マーカーで囲まれたメソッドのセレクタのみ**修正すれば動きます:
+
+- `services/koan_scraper_service.dart` → `_parseLectures` / `_parseNotices`
+- `services/cle_scraper_service.dart` → `_parseAssignments`
+
+セレクタが未対応で0件のときは、UI確認用のサンプルデータを返します（対応完了後は各`_sample*`を削除可）。
+
+### 「1年前の課題」バグ対策
+CLE/KOANは年が省略された日付（例「07/15 23:59」）を返すことが多く、これが誤って前年扱いされるのが原因。
+`services/scrape_utils.dart` の `ScrapeDateParser.completeYear()` で、常に現在日を基準に妥当な年を補完し、
+さらに `cle_scraper_service` 側で180日以上前の課題を除外して二重に防いでいます（テストあり）。
+
+### プラットフォーム対応
+- `flutter_inappwebview` は **Android / iOS / macOS 対応。Windowsは非対応**。
+- `google_sign_in` も Windows はデスクトップ非対応。
+- そのため **Windowsでは WebViewログイン と Google連携が動作しません**。通知・UI・手動データは動作します。
+  Windowsを主対象にする場合は、`webview_windows` 等への差し替えが別途必要です。
 
 ## ディレクトリ構成
 
 ```
 lib/
-├── main.dart                    # dotenv読込・通知初期化・ProviderScope
-├── app.dart
-├── core/
-│   ├── app_constants.dart       # 外部リンクURL
-│   ├── app_theme.dart           # 阪大ブルーのMaterial 3テーマ
-│   └── utils.dart               # 日付/期間フォーマット・URL起動
-├── models/
-│   ├── assignment.dart          # 課題（CLE .ics由来）
-│   ├── lecture.dart             # 授業（KOAN .ics由来）・Google予定
-│   ├── notice.dart              # 掲示（ブックマーク/既読/重要、JSON永続化）
-│   └── settings.dart            # 通知設定（カスタム間隔）・連携設定
+├── main.dart / app.dart
+├── core/            app_constants(URL) / app_theme / utils
+├── models/          assignment / lecture / notice(12カテゴリ+フラグ) / settings
 ├── services/
-│   ├── ics_parser_service.dart  # .icsダウンロード + icalendar_parserで解析
-│   ├── gemini_service.dart      # Gemini API実呼び出し（キーは.envから）
-│   ├── notification_service.dart # flutter_local_notificationsで実予約
-│   └── google_calendar_service.dart # Google Calendar API（サービスアカウント）
-├── providers/
-│   ├── service_providers.dart
-│   ├── settings_providers.dart  # 各設定のSharedPreferences永続化
-│   ├── assignment_providers.dart # AsyncNotifier（取得+通知再予約）
-│   ├── lecture_providers.dart    # AsyncNotifier（授業・Google予定）
-│   └── notice_providers.dart     # 掲示の永続管理・検索/絞り込み
+│   ├── session_manager.dart        # Cookie暗号化永続化
+│   ├── scrape_utils.dart           # 年補完付き日付パーサ
+│   ├── koan_scraper_service.dart   # 授業・掲示スクレイピング
+│   ├── cle_scraper_service.dart    # 課題スクレイピング
+│   ├── gemini_service.dart         # AI自動振り分け（gemini-2.5-flash）
+│   ├── google_calendar_service.dart# OAuth連携
+│   └── notification_service.dart   # ローカル通知
+├── providers/       service / session(接続状態) / settings / assignment / lecture / notice
 ├── screens/
-│   ├── main_shell.dart          # ヘッダー（再取得/通知/歯車）+ 4タブ
-│   ├── onboarding/              # 連携手順 + KOAN/CLE直接アクセスボタン
-│   ├── home/ 、assignments/ 、lectures/ 、notices/
-└── widgets/                     # カード・設定シート・カレンダーラベル
+│   ├── onboarding/  紹介 + KOAN/CLEログイン + Google連携の導線
+│   ├── auth/        webview_login_screen.dart（WebViewログイン）
+│   ├── home/ assignments/ lectures/ notices/
+└── widgets/         assignment_card(科目名バッジ) / calendar_event_labels(白抜き) / 各種シート
 ```
 
-## 実装上の注意
+## 主な機能
 
-- **掲示データ**: KOANの掲示には公開API・iCalendarフィードが存在しないため、掲示リストはローカル（SharedPreferences）で永続管理し、初回のみサンプルを投入しています。スクレイピング等の取得処理に差し替える場合は `NoticesNotifier.build()` を変更してください。
-- **通知の上限**: iOSの保留通知上限(64件)を考慮し、予約は期限が近い順に最大60件までとしています。
-- **オンボーディングの再表示**: アプリを再インストールするか、`shared_preferences` の `onboarding_done` を削除してください。
+- **課題**: リスト/カレンダー切替、科目名バッジ表示、進捗ステータス（永続化）、CLE評価、締切通知
+- **授業**: 週/月カレンダー、授業名テキスト直接表示（白抜き・高コントラスト）、課題重ね表示トグル、シラバスボタン
+- **掲示**: KOAN準拠の12タブ（重要/授業/個別連絡/教務/副専攻副プログラム/教職/奨学支援/キャリア支援/学生生活/留学生向け/海外留学/その他）。「重要」はAI判定+ブックマークの統合タブ。検索・既読/未読・ブックマーク対応（再通知機能は廃止）
+- **通知**: 課題期限の複数タイミング（プリセット+カスタム間隔）、繰り返し通知
+
+## 状態管理
+
+Riverpod（`Notifier` / `AsyncNotifier` / `StateProvider`）を使用。
+`riverpod_annotation` は使わず、`build_runner`のコード生成なしで即ビルドできる構成にしています。
+接続状態（`connectionProvider`）を各データNotifierが watch しており、ログイン成功で自動的に再取得されます。

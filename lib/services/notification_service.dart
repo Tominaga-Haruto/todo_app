@@ -4,11 +4,10 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../core/utils.dart';
 import '../models/assignment.dart';
-import '../models/notice.dart';
 import '../models/settings.dart';
 
-/// flutter_local_notifications による実際のローカルプッシュ通知サービス。
-/// iOS / Android / Windows に対応。
+/// flutter_local_notifications による課題リマインダー通知サービス。
+/// iOS / Android / Windows 対応。掲示の再通知機能は廃止済み。
 class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
@@ -17,13 +16,12 @@ class NotificationService {
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
 
-  /// iOSのスケジュール上限(64件)を考慮した予約上限
+  /// iOSの保留通知上限(64件)を考慮した予約上限
   static const _maxScheduled = 60;
 
   Future<void> init() async {
     if (_initialized) return;
 
-    // タイムゾーン初期化（阪大生向けアプリのため日本時間固定）
     tzdata.initializeTimeZones();
     tz.setLocalLocation(tz.getLocation('Asia/Tokyo'));
 
@@ -48,7 +46,6 @@ class NotificationService {
       ),
     );
 
-    // Android 13+ の通知権限をリクエスト
     await _plugin
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>()
@@ -69,29 +66,14 @@ class NotificationService {
         macOS: DarwinNotificationDetails(),
       );
 
-  NotificationDetails get _noticeDetails => const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'notice_alert',
-          '掲示通知',
-          channelDescription: '重要な掲示のお知らせ・再通知',
-          importance: Importance.high,
-          priority: Priority.high,
-        ),
-        iOS: DarwinNotificationDetails(),
-        macOS: DarwinNotificationDetails(),
-      );
-
-  /// 文字列キーから32bit正整数の通知IDを生成
   int _idFor(String key) => key.hashCode & 0x7fffffff;
 
   /// 未完了課題すべてのリマインド通知を予約し直す。
-  /// 設定変更時・データ再取得時に呼ばれる。
   Future<void> rescheduleAssignmentReminders({
     required List<Assignment> assignments,
     required NotificationSettings settings,
   }) async {
     await init();
-    // 予約済み通知を一旦すべてキャンセルして再登録する
     await _plugin.cancelAll();
 
     if (settings.reminders.isEmpty) return;
@@ -102,16 +84,15 @@ class NotificationService {
       ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
 
     for (final a in pending) {
-      // 通常のリマインド時刻
       final times = <DateTime>{
         for (final offset in settings.reminders) a.dueDate.subtract(offset),
       };
 
-      // 繰り返し通知: 最初のリマインドから期限まで repeatInterval ごとに追加
       if (settings.repeat) {
         final earliestOffset =
             settings.reminders.reduce((x, y) => x > y ? x : y);
-        var t = a.dueDate.subtract(earliestOffset).add(settings.repeatInterval);
+        var t =
+            a.dueDate.subtract(earliestOffset).add(settings.repeatInterval);
         var guard = 0;
         while (t.isBefore(a.dueDate) && guard < 24) {
           times.add(t);
@@ -135,34 +116,5 @@ class NotificationService {
         scheduledCount++;
       }
     }
-  }
-
-  /// 重要な掲示を即時通知する（AI振り分け後など）
-  Future<void> showNoticeNow(Notice notice) async {
-    await init();
-    await _plugin.show(
-      _idFor('notice-now-${notice.id}'),
-      '重要な掲示【${notice.category.label}】',
-      notice.title,
-      _noticeDetails,
-      payload: notice.id,
-    );
-  }
-
-  /// 掲示の再通知（スヌーズ）を指定時刻に予約する
-  Future<void> scheduleNoticeReminder({
-    required Notice notice,
-    required DateTime at,
-  }) async {
-    await init();
-    await _plugin.zonedSchedule(
-      _idFor('notice-snooze-${notice.id}-${at.millisecondsSinceEpoch}'),
-      '掲示の再通知【${notice.category.label}】',
-      notice.title,
-      tz.TZDateTime.from(at, tz.local),
-      _noticeDetails,
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      payload: notice.id,
-    );
   }
 }

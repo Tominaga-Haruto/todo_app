@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-/// 授業（KOANのiCalendarフィードから取得する日時ベースの予定）
+/// 授業（KOANのスクレイピングで取得する日時ベースの予定）
 class Lecture {
   const Lecture({
     required this.id,
